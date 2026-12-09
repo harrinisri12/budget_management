@@ -145,8 +145,7 @@ export const BudgetOverviewPage = () => {
             <table className="cbm-table">
               <thead>
                 <tr>
-                  <th>Category / Unit</th>
-                  <th>Subcategories</th>
+                  <th>Category / Subcategories</th>
                   <th style={{ textAlign: 'right' }}>Allocated Quota</th>
                   <th style={{ textAlign: 'right' }}>Disbursed Amount</th>
                   <th>Utilization %</th>
@@ -157,7 +156,7 @@ export const BudgetOverviewPage = () => {
               <tbody>
                 {unitsData.length === 0 ? (
                   <tr>
-                    <td colSpan={7} style={{ textAlign: 'center', padding: '24px', color: 'var(--text-muted)' }}>
+                    <td colSpan={6} style={{ textAlign: 'center', padding: '24px', color: 'var(--text-muted)' }}>
                       No categories configured for the active academic year yet.
                     </td>
                   </tr>
@@ -168,9 +167,9 @@ export const BudgetOverviewPage = () => {
                         <div style={{ fontWeight: 600, color: 'var(--text-heading)' }}>
                           {item.unit}
                         </div>
-                      </td>
-                      <td style={{ fontWeight: 500, color: 'var(--text-body)' }}>
-                        {item.subCount > 0 ? `${item.subCount} Subcategories` : 'Direct Category'}
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+                          {item.subCount > 0 ? `${item.subCount} Subcategories` : 'Direct Category'}
+                        </div>
                       </td>
                       <td style={{ fontWeight: 700, textAlign: 'right', color: 'var(--text-heading)' }}>
                         ₹{item.allocated.toLocaleString('en-IN')}
@@ -204,7 +203,7 @@ export const BudgetOverviewPage = () => {
               {unitsData.length > 0 && (
                 <tfoot>
                   <tr style={{ backgroundColor: 'var(--bg-page)', fontWeight: 800 }}>
-                    <td colSpan={2} style={{ textAlign: 'right' }}>TOTAL:</td>
+                    <td style={{ textAlign: 'right' }}>TOTAL:</td>
                     <td style={{ textAlign: 'right', fontSize: 15, color: 'var(--gold-text)' }}>
                       ₹{totalAllocated.toLocaleString('en-IN')}
                     </td>

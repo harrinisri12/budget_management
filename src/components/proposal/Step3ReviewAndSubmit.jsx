@@ -18,7 +18,11 @@ import {
 } from 'lucide-react';
 import { Button } from '../common/Button';
 import { Badge } from '../common/Badge';
-import { calculateHackathonDuration } from '../../config/proposalFormSchemas';
+import {
+  calculateHackathonDuration,
+  isRecurringOrNonRecurringCategory,
+  formatMonthLabel
+} from '../../config/proposalFormSchemas';
 
 export const Step3ReviewAndSubmit = ({
   // Proposal review details
@@ -60,8 +64,14 @@ export const Step3ReviewAndSubmit = ({
   // Numeric amount
   const numericAmount = Number(proposedAmount) || 0;
 
-  // Hackathon duration calculation
+  // Hackathon duration & mode flags
   const isHackathon = Boolean(schema?.isHackathon || schema?.type === 'hackathon');
+  const isImpresed = schema?.type === 'impresed';
+  const hideStandardProgrammeHeader = isImpresed || isRecurringOrNonRecurringCategory(categoryName, schema?.type);
+
+  const reviewableFields = useMemo(() => {
+    return (schema?.fields || []).filter((f) => Boolean(f.required) || (Boolean(f.isGuestField) && Boolean(eventData[f.key])));
+  }, [schema, eventData]);
   const hackathonDuration = useMemo(() => {
     return isHackathon ? calculateHackathonDuration(programDate, endDate, startTime, endTime) : null;
   }, [isHackathon, programDate, endDate, startTime, endTime]);
@@ -460,64 +470,69 @@ export const Step3ReviewAndSubmit = ({
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {/* Title */}
-              <div>
-                <span style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Proposal Title</span>
-                <p style={{ margin: '1px 0 0 0', fontSize: 13, fontWeight: 700, color: 'var(--text-heading)' }}>
-                  {title}
-                </p>
-              </div>
-
-              {/* Schedule and Audience Row */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 130px), 1fr))', gap: 6, padding: '6px 10px', borderRadius: 'var(--radius-sm)', backgroundColor: '#FFFFFF', border: '1px solid var(--border)' }}>
-                <div>
-                  <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Start Date</span>
-                  <p style={{ margin: 0, fontSize: 12, fontWeight: 600, color: 'var(--text-body)' }}>
-                    {formatDisplayDate(programDate)}
-                  </p>
-                </div>
-
-                {endDate && (
+              {!hideStandardProgrammeHeader && (
+                <>
+                  {/* Title */}
                   <div>
-                    <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>End Date</span>
-                    <p style={{ margin: 0, fontSize: 12, fontWeight: 600, color: 'var(--text-body)' }}>
-                      {formatDisplayDate(endDate)}
+                    <span style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Proposal Title</span>
+                    <p style={{ margin: '1px 0 0 0', fontSize: 13, fontWeight: 700, color: 'var(--text-heading)' }}>
+                      {title}
                     </p>
                   </div>
-                )}
 
-                <div>
-                  <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Audience</span>
-                  <p style={{ margin: 0, fontSize: 12, fontWeight: 600, color: 'var(--text-body)' }}>
-                    {Array.isArray(selectedAudiences) && selectedAudiences.length > 0 ? selectedAudiences.join(', ') : 'Not Specified'}
-                  </p>
-                </div>
+                  {/* Schedule and Audience Row */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 130px), 1fr))', gap: 6, padding: '6px 10px', borderRadius: 'var(--radius-sm)', backgroundColor: '#FFFFFF', border: '1px solid var(--border)' }}>
+                    <div>
+                      <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Start Date</span>
+                      <p style={{ margin: 0, fontSize: 12, fontWeight: 600, color: 'var(--text-body)' }}>
+                        {formatDisplayDate(programDate)}
+                      </p>
+                    </div>
 
-                {/* If Hackathon: Display duration */}
-                {isHackathon && (effectiveHackathonDurationText || hackathonDuration?.isValid) && (
-                  <div>
-                    <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--primary)', textTransform: 'uppercase' }}>Duration</span>
-                    <p style={{ margin: 0, fontSize: 12, fontWeight: 800, color: '#0369A1' }}>
-                      {effectiveHackathonDurationText || hackathonDuration?.displayText}
-                    </p>
+                    {endDate && (
+                      <div>
+                        <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>End Date</span>
+                        <p style={{ margin: 0, fontSize: 12, fontWeight: 600, color: 'var(--text-body)' }}>
+                          {formatDisplayDate(endDate)}
+                        </p>
+                      </div>
+                    )}
+
+                    <div>
+                      <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Audience</span>
+                      <p style={{ margin: 0, fontSize: 12, fontWeight: 600, color: 'var(--text-body)' }}>
+                        {Array.isArray(selectedAudiences) && selectedAudiences.length > 0 ? selectedAudiences.join(', ') : 'Not Specified'}
+                      </p>
+                    </div>
+
+                    {/* If Hackathon: Display duration */}
+                    {isHackathon && (effectiveHackathonDurationText || hackathonDuration?.isValid) && (
+                      <div>
+                        <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--primary)', textTransform: 'uppercase' }}>Duration</span>
+                        <p style={{ margin: 0, fontSize: 12, fontWeight: 800, color: '#0369A1' }}>
+                          {effectiveHackathonDurationText || hackathonDuration?.displayText}
+                        </p>
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
+                </>
+              )}
 
-              {/* Dynamic Programme-Specific Fields (Required only) */}
-              {schema?.fields && schema.fields.filter((f) => f.required).length > 0 && (
+              {/* Dynamic Programme / Requirement / Guest Details */}
+              {reviewableFields.length > 0 && (
                 <div style={{ padding: '6px 10px', borderRadius: 'var(--radius-sm)', backgroundColor: '#FFFFFF', border: '1px solid var(--border)' }}>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: 6 }}>
-                    {schema.fields.filter((f) => f.required).map((field) => {
+                    {reviewableFields.map((field) => {
                       const val = eventData[field.key];
                       if (!val) return null;
+                      const formattedVal = field.type === 'month' ? formatMonthLabel(val) : String(val);
                       return (
                         <div key={field.key} style={{ gridColumn: field.type === 'textarea' ? '1 / -1' : 'auto' }}>
                           <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
                             {field.label}:{' '}
                           </span>
                           <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-heading)' }}>
-                            {String(val)}
+                            {formattedVal}
                           </span>
                         </div>
                       );

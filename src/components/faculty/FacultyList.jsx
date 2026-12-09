@@ -279,20 +279,17 @@ export const FacultyList = () => {
               <tr>
                 <th>Member Name</th>
                 <th>Institutional Email</th>
-                <th>Department</th>
-                <th>Role</th>
-                <th>Designation</th>
-                <th>Employee ID</th>
+                <th>Role &amp; Designation</th>
                 <th>Status</th>
                 <th style={{ textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <TableSkeleton rows={5} columns={8} />
+                <TableSkeleton rows={5} columns={5} />
               ) : filteredFaculty.length === 0 ? (
                 <tr>
-                  <td colSpan={8} style={{ textAlign: 'center', padding: '16px 14px', color: 'var(--dark-muted)' }}>
+                  <td colSpan={5} style={{ textAlign: 'center', padding: '16px 14px', color: 'var(--dark-muted)' }}>
                     No members found matching your search criteria.
                   </td>
                 </tr>
@@ -300,12 +297,13 @@ export const FacultyList = () => {
                 filteredFaculty.map((f) => (
                     <tr key={f.id}>
                       <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                           <div
                             style={{
-                              width: 34,
-                              height: 34,
+                              width: 32,
+                              height: 32,
                               borderRadius: 6,
+                              flexShrink: 0,
                               backgroundColor: f.role === 'hod' ? '#F3E8FF' : f.role === 'admin' ? 'var(--gold-subtle)' : '#EFF6FF',
                               color: f.role === 'hod' ? '#6B21A8' : f.role === 'admin' ? 'var(--gold-text)' : '#1D4ED8',
                               display: 'flex',
@@ -320,39 +318,24 @@ export const FacultyList = () => {
                           </div>
                           <div>
                             <div style={{ fontWeight: 600, color: 'var(--dark)' }}>{f.name}</div>
-                            <div style={{ fontSize: 12, color: 'var(--dark-muted)' }}>{f.phone || 'Phone N/A'}</div>
+                            <div style={{ fontSize: 11.5, color: 'var(--dark-muted)' }}>
+                              CSE{f.employeeId ? ` • ${f.employeeId}` : ''}{f.phone ? ` • ${f.phone}` : ''}
+                            </div>
                           </div>
                         </div>
                       </td>
-                      <td style={{ color: 'var(--gold-text)', fontWeight: 600, fontSize: 13.5 }}>{f.email}</td>
+                      <td style={{ color: 'var(--gold-text)', fontWeight: 600, fontSize: 12.5 }}>{f.email}</td>
                       <td>
-                        <span
-                          style={{
-                            display: 'inline-block',
-                            padding: '3px 8px',
-                            borderRadius: 4,
-                            backgroundColor: 'var(--bg-subtle)',
-                            color: 'var(--text-heading)',
-                            fontWeight: 600,
-                            fontSize: 12,
-                            border: '1px solid var(--border)'
-                          }}
-                        >
-                          CSE
-                        </span>
-                      </td>
-                      <td>
-                        {renderRoleBadge(f.role)}
-                      </td>
-                      <td style={{ fontWeight: 500, fontSize: 13.5 }}>{f.designation}</td>
-                      <td style={{ fontWeight: 600, fontFamily: 'monospace', fontSize: 13, color: 'var(--dark)' }}>
-                        {f.employeeId}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 3, alignItems: 'flex-start' }}>
+                          {renderRoleBadge(f.role)}
+                          <span style={{ fontWeight: 500, fontSize: 12, color: 'var(--text-body)' }}>{f.designation}</span>
+                        </div>
                       </td>
                       <td>
                         <Badge status={f.status} />
                       </td>
                       <td style={{ textAlign: 'right' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 5, flexWrap: 'wrap' }}>
                           {/* View Details */}
                           <button
                             onClick={() => setSelectedFaculty(f)}

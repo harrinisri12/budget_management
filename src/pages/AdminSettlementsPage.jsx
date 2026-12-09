@@ -293,19 +293,6 @@ export const AdminSettlementsPage = () => {
                 <div className="cbm-metric-supporting">Sum of accepted settlements</div>
               </div>
             </div>
-
-            <div className="cbm-metric-item">
-              <div className="cbm-metric-header">
-                <span className="cbm-metric-label">Over-Budget Settlements</span>
-                <div className="cbm-metric-icon">
-                  <AlertTriangle size={15} />
-                </div>
-              </div>
-              <div>
-                <div className="cbm-metric-value">{metrics.overBudgetCount}</div>
-                <div className="cbm-metric-supporting">Actual exceeded approved amount</div>
-              </div>
-            </div>
           </div>
         </section>
 
@@ -397,39 +384,38 @@ export const AdminSettlementsPage = () => {
             <table className="cbm-table">
               <thead>
                 <tr>
-                  <th>Proposal Ref.</th>
+                  <th>Proposal &amp; Event</th>
                   <th>Faculty Name</th>
-                  <th>Event Name</th>
-                  <th>Category</th>
-                  <th style={{ textAlign: 'right' }}>Approved Amount</th>
-                  <th style={{ textAlign: 'right' }}>Actual Expenditure</th>
-                  <th>Submission Date</th>
-                  <th>Settlement Status</th>
+                  <th>Category / Subcategory</th>
+                  <th style={{ textAlign: 'right' }}>Approved / Actual</th>
+                  <th>Status &amp; Date</th>
                   <th style={{ textAlign: 'center' }}>Action</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
-                  <TableSkeleton rows={4} columns={9} />
+                  <TableSkeleton rows={4} columns={6} />
                 ) : filteredSettlements.length === 0 ? (
                   <tr>
-                    <td colSpan={9} style={{ textAlign: 'center', padding: '20px 14px', color: 'var(--text-muted)' }}>
+                    <td colSpan={6} style={{ textAlign: 'center', padding: '20px 14px', color: 'var(--text-muted)' }}>
                       No settlement records match your selected filters.
                     </td>
                   </tr>
                 ) : (
                   filteredSettlements.map((s) => (
                     <tr key={s.id}>
-                      <td style={{ fontWeight: 700, color: 'var(--primary)', fontFamily: 'monospace', fontSize: 12 }}>
-                        {s.proposalNumber}
+                      <td>
+                        <div style={{ fontWeight: 600, color: 'var(--text-heading)' }}>{s.eventName}</div>
+                        <div style={{ fontWeight: 700, color: 'var(--primary)', fontFamily: 'monospace', fontSize: 11.5, marginTop: 2 }}>
+                          {s.proposalNumber}
+                        </div>
+                        {s.academicYear && (
+                          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{s.academicYear}</div>
+                        )}
                       </td>
                       <td>
                         <div style={{ fontWeight: 600, color: 'var(--text-heading)' }}>{s.facultyName}</div>
                         <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{s.facultyEmail}</div>
-                      </td>
-                      <td>
-                        <div style={{ fontWeight: 600, color: 'var(--text-heading)' }}>{s.eventName}</div>
-                        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{s.academicYear}</div>
                       </td>
                       <td style={{ fontSize: 12.5 }}>
                         <div style={{ fontWeight: 500, color: 'var(--text-body)' }}>{s.categoryName}</div>
@@ -437,12 +423,12 @@ export const AdminSettlementsPage = () => {
                           <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{s.subCategory}</div>
                         )}
                       </td>
-                      <td style={{ textAlign: 'right', fontWeight: 600, color: 'var(--text-heading)' }}>
-                        ₹{Number(s.approvedAmount || 0).toLocaleString('en-IN')}
-                      </td>
                       <td style={{ textAlign: 'right' }}>
-                        <div style={{ fontWeight: 700, color: s.isOverBudget ? 'var(--danger-text)' : '#0369A1' }}>
-                          ₹{Number(s.actualAmount || 0).toLocaleString('en-IN')}
+                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                          Approved: ₹{Number(s.approvedAmount || 0).toLocaleString('en-IN')}
+                        </div>
+                        <div style={{ fontWeight: 700, color: s.isOverBudget ? 'var(--danger-text)' : '#0369A1', marginTop: 2 }}>
+                          Actual: ₹{Number(s.actualAmount || 0).toLocaleString('en-IN')}
                         </div>
                         {s.differenceAmount !== 0 && (
                           <div style={{ fontSize: 10.5, fontWeight: 600, color: s.differenceAmount > 0 ? 'var(--danger-text)' : 'var(--success-text)' }}>
@@ -452,11 +438,13 @@ export const AdminSettlementsPage = () => {
                           </div>
                         )}
                       </td>
-                      <td style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-                        {formatDateTime(s.submittedAt)}
-                      </td>
                       <td>
-                        <Badge status={s.status} />
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                          <Badge status={s.status} />
+                          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                            {formatDateTime(s.submittedAt)}
+                          </span>
+                        </div>
                       </td>
                       <td style={{ textAlign: 'center' }}>
                         <button

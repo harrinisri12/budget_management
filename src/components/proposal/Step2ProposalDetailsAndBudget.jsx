@@ -20,7 +20,8 @@ import {
 import { Button } from '../common/Button';
 import {
   AUDIENCE_OPTIONS,
-  calculateHackathonDuration
+  calculateHackathonDuration,
+  isRecurringOrNonRecurringCategory
 } from '../../config/proposalFormSchemas';
 
 export const Step2ProposalDetailsAndBudget = ({
@@ -71,6 +72,9 @@ export const Step2ProposalDetailsAndBudget = ({
   const [letterIdTouched, setLetterIdTouched] = useState(false);
 
   const isHackathon = Boolean(schema?.isHackathon || schema?.type === 'hackathon');
+  const isImpresed = schema?.type === 'impresed';
+  const isRecurringFlow = isRecurringOrNonRecurringCategory(categoryName, schema?.type);
+  const hideStandardProgrammeHeader = isImpresed || isRecurringFlow;
   const requiresMultiDay = Boolean(schema?.requiresMultiDay);
 
   // Active audience selection
@@ -94,6 +98,11 @@ export const Step2ProposalDetailsAndBudget = ({
   // Only required dynamic fields from schema
   const requiredDynamicFields = useMemo(() => {
     return (schema?.fields || []).filter((f) => Boolean(f.required));
+  }, [schema]);
+
+  // Optional guest fields (e.g. Hackathon optional Guest Name & Details)
+  const optionalGuestFields = useMemo(() => {
+    return (schema?.fields || []).filter((f) => Boolean(f.isGuestField));
   }, [schema]);
 
   // Budget calculations
@@ -170,21 +179,23 @@ export const Step2ProposalDetailsAndBudget = ({
   const validationErrors = useMemo(() => {
     const errors = [];
 
-    // 1. Programme Details
-    if (!title || !title.trim()) {
-      errors.push('Programme / Proposal Title is required.');
-    }
-    if (!programDate) {
-      errors.push('Start Date of Programme is required.');
-    }
-    if (requiresMultiDay && !endDate) {
-      errors.push(`End Date of Programme is required for ${schema.name || 'this activity'}.`);
-    }
-    if (endDate && programDate && endDate < programDate) {
-      errors.push('End Date cannot precede the Start Date.');
-    }
-    if (!currentAudience) {
-      errors.push('Please select the Target Audience.');
+    // 1. Programme Details (not required for Recurring, Non-Recurring, or IMPRESED)
+    if (!hideStandardProgrammeHeader) {
+      if (!title || !title.trim()) {
+        errors.push('Programme / Proposal Title is required.');
+      }
+      if (!programDate) {
+        errors.push('Start Date of Programme is required.');
+      }
+      if (requiresMultiDay && !endDate) {
+        errors.push(`End Date of Programme is required for ${schema.name || 'this activity'}.`);
+      }
+      if (endDate && programDate && endDate < programDate) {
+        errors.push('End Date cannot precede the Start Date.');
+      }
+      if (!currentAudience) {
+        errors.push('Please select the Target Audience.');
+      }
     }
 
     // Hackathon Duration
@@ -221,6 +232,7 @@ export const Step2ProposalDetailsAndBudget = ({
 
     return errors;
   }, [
+    hideStandardProgrammeHeader,
     title,
     programDate,
     endDate,
@@ -313,164 +325,213 @@ export const Step2ProposalDetailsAndBudget = ({
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         {/* ========================================================================= */}
-        {/* SECTION 1: PROGRAMME DETAILS & SPECIFICATIONS                             */}
+        {/* SECTION 1: PROGRAMME / PROPOSAL DETAILS & SPECIFICATIONS                  */}
         {/* ========================================================================= */}
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
             <Calendar size={14} color="var(--primary)" />
             <h3 style={{ margin: 0, fontSize: 13, fontWeight: 700, color: 'var(--text-heading)' }}>
-              1. Programme Details &amp; Specifications
+              {isImpresed ? '1. Imprest Proposal Details' : isRecurringFlow ? '1. Requirement Details & Specifications' : '1. Programme Details & Specifications'}
             </h3>
           </div>
 
-          <div style={{ padding: '10px 14px', borderRadius: 'var(--radius-md)', backgroundColor: '#FAFAFA', border: '1px solid var(--border)' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px 12px' }}>
-              {/* Programme Title - Full Width */}
-              <div className="cbm-input-group" style={{ gridColumn: '1 / -1', marginBottom: 0 }}>
-                <label htmlFor="prog-title-input" className="cbm-label" style={{ fontSize: 11.5, marginBottom: 2 }}>
-                  Programme / Proposal Title <span style={{ color: 'var(--danger)' }}>*</span>
-                </label>
-                <input
-                  id="prog-title-input"
-                  type="text"
-                  value={title}
-                  onChange={(e) => onTitleChange(e.target.value)}
-                  placeholder="e.g. Industry Guest Lecture on Cloud Architecture / National Hackathon 2026"
-                  required
-                  className="cbm-input"
-                  style={{ height: 32, fontSize: 12.5 }}
-                />
-              </div>
-
-              {/* Start Date & End Date Side by Side */}
-              <div className="cbm-input-group" style={{ marginBottom: 0 }}>
-                <label htmlFor="prog-start-date-input" className="cbm-label" style={{ fontSize: 11.5, marginBottom: 2 }}>
-                  Start Date <span style={{ color: 'var(--danger)' }}>*</span>
-                </label>
-                <input
-                  id="prog-start-date-input"
-                  type="date"
-                  value={programDate}
-                  onChange={(e) => onProgramDateChange(e.target.value)}
-                  required
-                  className="cbm-input"
-                  style={{ height: 32, fontSize: 12.5 }}
-                />
-              </div>
-
-              <div className="cbm-input-group" style={{ marginBottom: 0 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <label htmlFor="prog-end-date-input" className="cbm-label" style={{ fontSize: 11.5, marginBottom: 2 }}>
-                    End Date {requiresMultiDay ? <span style={{ color: 'var(--danger)' }}>*</span> : null}
+          {isImpresed ? (
+            <div style={{ padding: '10px 14px', borderRadius: 'var(--radius-md)', backgroundColor: '#FAFAFA', border: '1px solid var(--border)' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px 12px' }}>
+                <div className="cbm-input-group" style={{ marginBottom: 0 }}>
+                  <label htmlFor="field-imprestMonth" className="cbm-label" style={{ fontSize: 11.5, marginBottom: 2 }}>
+                    Month <span style={{ color: 'var(--danger)' }}>*</span>
                   </label>
-                  {!requiresMultiDay && (
-                    <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>(Optional if 1-day)</span>
-                  )}
-                </div>
-                <input
-                  id="prog-end-date-input"
-                  type="date"
-                  value={endDate}
-                  min={programDate || undefined}
-                  onChange={(e) => onEndDateChange(e.target.value)}
-                  required={requiresMultiDay}
-                  className="cbm-input"
-                  style={{ height: 32, fontSize: 12.5 }}
-                />
-              </div>
-
-              {/* Intended Target Audience (Dropdown) - Full Width */}
-              <div className="cbm-input-group" style={{ gridColumn: '1 / -1', marginBottom: 0 }}>
-                <label htmlFor="prog-audience-select" className="cbm-label" style={{ fontSize: 11.5, marginBottom: 2, display: 'flex', alignItems: 'center', gap: 5 }}>
-                  <Users size={12} /> Intended Target Audience <span style={{ color: 'var(--danger)' }}>*</span>
-                </label>
-                <select
-                  id="prog-audience-select"
-                  value={currentAudience}
-                  onChange={(e) => handleAudienceSelect(e.target.value)}
-                  required
-                  className="cbm-select"
-                  style={{ height: 32, fontSize: 12.5 }}
-                >
-                  <option value="" disabled>-- Select Intended Target Audience --</option>
-                  {AUDIENCE_OPTIONS.map((aud) => (
-                    <option key={aud} value={aud}>{aud}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* Compact Hackathon Duration Specification if applicable */}
-            {isHackathon && (
-              <div
-                style={{
-                  marginTop: 8,
-                  padding: '8px 12px',
-                  borderRadius: 'var(--radius-sm)',
-                  backgroundColor: '#F0F9FF',
-                  border: '1px solid #BAE6FD',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                  gap: 8
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <Timer size={14} color="#0284C7" />
-                  <span style={{ fontSize: 12, fontWeight: 700, color: '#0369A1' }}>
-                    Duration (Hours) <span style={{ color: 'var(--danger)' }}>*</span>:
-                  </span>
                   <input
-                    id="hackathon-duration-input"
-                    type="number"
-                    min="1"
-                    step="any"
-                    placeholder="Hours (e.g. 24)"
-                    value={hackathonDurationHours}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      if (val.startsWith('-')) return;
-                      onHackathonDurationHoursChange(val);
-                    }}
-                    className="cbm-input"
-                    style={{ height: 28, width: 110, fontSize: 12, fontWeight: 600, color: '#0369A1', padding: '0 8px' }}
+                    id="field-imprestMonth"
+                    type="month"
+                    value={eventData.imprestMonth || ''}
+                    onChange={(e) => onEventDataChange('imprestMonth', e.target.value)}
                     required
+                    className="cbm-input"
+                    style={{ height: 32, fontSize: 12.5 }}
                   />
                 </div>
 
-                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                  {[
-                    { label: '12h', hours: '12' },
-                    { label: '24h', hours: '24' },
-                    { label: '36h', hours: '36' },
-                    { label: '48h', hours: '48' }
-                  ].map((preset) => (
-                    <button
-                      key={preset.hours}
-                      type="button"
-                      onClick={() => onHackathonDurationHoursChange(preset.hours)}
-                      style={{
-                        padding: '2px 7px',
-                        borderRadius: 3,
-                        fontSize: 10.5,
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                        border: hackathonDurationHours === preset.hours ? '1px solid #0284C7' : '1px solid #BAE6FD',
-                        backgroundColor: hackathonDurationHours === preset.hours ? '#0284C7' : '#FFFFFF',
-                        color: hackathonDurationHours === preset.hours ? '#FFFFFF' : '#0369A1'
-                      }}
-                    >
-                      {preset.label}
-                    </button>
-                  ))}
+                <div className="cbm-input-group" style={{ marginBottom: 0 }}>
+                  <label htmlFor="impresed-amount-input" className="cbm-label" style={{ fontSize: 11.5, marginBottom: 2 }}>
+                    Amount (₹) <span style={{ color: 'var(--danger)' }}>*</span>
+                  </label>
+                  <input
+                    id="impresed-amount-input"
+                    type="number"
+                    min="1"
+                    step="any"
+                    value={proposedAmount}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val.startsWith('-')) return;
+                      onProposedAmountChange(val);
+                    }}
+                    placeholder="e.g. 5000"
+                    required
+                    className="cbm-input"
+                    style={{
+                      height: 32,
+                      fontSize: 13,
+                      fontWeight: 700,
+                      color: isOverBudget ? 'var(--danger-text)' : 'var(--primary)',
+                      borderColor: isOverBudget ? 'var(--danger)' : undefined
+                    }}
+                  />
                 </div>
               </div>
-            )}
-          </div>
+            </div>
+          ) : !hideStandardProgrammeHeader ? (
+            <div style={{ padding: '10px 14px', borderRadius: 'var(--radius-md)', backgroundColor: '#FAFAFA', border: '1px solid var(--border)' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px 12px' }}>
+                {/* Programme Title - Full Width */}
+                <div className="cbm-input-group" style={{ gridColumn: '1 / -1', marginBottom: 0 }}>
+                  <label htmlFor="prog-title-input" className="cbm-label" style={{ fontSize: 11.5, marginBottom: 2 }}>
+                    Programme / Proposal Title <span style={{ color: 'var(--danger)' }}>*</span>
+                  </label>
+                  <input
+                    id="prog-title-input"
+                    type="text"
+                    value={title}
+                    onChange={(e) => onTitleChange(e.target.value)}
+                    placeholder="e.g. Industry Guest Lecture on Cloud Architecture / National Hackathon 2026"
+                    required
+                    className="cbm-input"
+                    style={{ height: 32, fontSize: 12.5 }}
+                  />
+                </div>
 
-          {/* Dynamic Programme-Specific Form Fields (Strictly Required Fields Only) */}
-          {requiredDynamicFields.length > 0 && (
+                {/* Start Date & End Date Side by Side */}
+                <div className="cbm-input-group" style={{ marginBottom: 0 }}>
+                  <label htmlFor="prog-start-date-input" className="cbm-label" style={{ fontSize: 11.5, marginBottom: 2 }}>
+                    Start Date <span style={{ color: 'var(--danger)' }}>*</span>
+                  </label>
+                  <input
+                    id="prog-start-date-input"
+                    type="date"
+                    value={programDate}
+                    onChange={(e) => onProgramDateChange(e.target.value)}
+                    required
+                    className="cbm-input"
+                    style={{ height: 32, fontSize: 12.5 }}
+                  />
+                </div>
+
+                <div className="cbm-input-group" style={{ marginBottom: 0 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <label htmlFor="prog-end-date-input" className="cbm-label" style={{ fontSize: 11.5, marginBottom: 2 }}>
+                      End Date {requiresMultiDay ? <span style={{ color: 'var(--danger)' }}>*</span> : null}
+                    </label>
+                    {!requiresMultiDay && (
+                      <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>(Optional if 1-day)</span>
+                    )}
+                  </div>
+                  <input
+                    id="prog-end-date-input"
+                    type="date"
+                    value={endDate}
+                    min={programDate || undefined}
+                    onChange={(e) => onEndDateChange(e.target.value)}
+                    required={requiresMultiDay}
+                    className="cbm-input"
+                    style={{ height: 32, fontSize: 12.5 }}
+                  />
+                </div>
+
+                {/* Intended Target Audience (Dropdown) - Full Width */}
+                <div className="cbm-input-group" style={{ gridColumn: '1 / -1', marginBottom: 0 }}>
+                  <label htmlFor="prog-audience-select" className="cbm-label" style={{ fontSize: 11.5, marginBottom: 2, display: 'flex', alignItems: 'center', gap: 5 }}>
+                    <Users size={12} /> Intended Target Audience <span style={{ color: 'var(--danger)' }}>*</span>
+                  </label>
+                  <select
+                    id="prog-audience-select"
+                    value={currentAudience}
+                    onChange={(e) => handleAudienceSelect(e.target.value)}
+                    required
+                    className="cbm-select"
+                    style={{ height: 32, fontSize: 12.5 }}
+                  >
+                    <option value="" disabled>-- Select Intended Target Audience --</option>
+                    {AUDIENCE_OPTIONS.map((aud) => (
+                      <option key={aud} value={aud}>{aud}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Compact Hackathon Duration Specification if applicable */}
+              {isHackathon && (
+                <div
+                  style={{
+                    marginTop: 8,
+                    padding: '8px 12px',
+                    borderRadius: 'var(--radius-sm)',
+                    backgroundColor: '#F0F9FF',
+                    border: '1px solid #BAE6FD',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: 8
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <Timer size={14} color="#0284C7" />
+                    <span style={{ fontSize: 12, fontWeight: 700, color: '#0369A1' }}>
+                      Duration (Hours) <span style={{ color: 'var(--danger)' }}>*</span>:
+                    </span>
+                    <input
+                      id="hackathon-duration-input"
+                      type="number"
+                      min="1"
+                      step="any"
+                      placeholder="Hours (e.g. 24)"
+                      value={hackathonDurationHours}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val.startsWith('-')) return;
+                        onHackathonDurationHoursChange(val);
+                      }}
+                      className="cbm-input"
+                      style={{ height: 28, width: 110, fontSize: 12, fontWeight: 600, color: '#0369A1', padding: '0 8px' }}
+                      required
+                    />
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                    {[
+                      { label: '12h', hours: '12' },
+                      { label: '24h', hours: '24' },
+                      { label: '36h', hours: '36' },
+                      { label: '48h', hours: '48' }
+                    ].map((preset) => (
+                      <button
+                        key={preset.hours}
+                        type="button"
+                        onClick={() => onHackathonDurationHoursChange(preset.hours)}
+                        style={{
+                          padding: '2px 7px',
+                          borderRadius: 3,
+                          fontSize: 10.5,
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          border: hackathonDurationHours === preset.hours ? '1px solid #0284C7' : '1px solid #BAE6FD',
+                          backgroundColor: hackathonDurationHours === preset.hours ? '#0284C7' : '#FFFFFF',
+                          color: hackathonDurationHours === preset.hours ? '#FFFFFF' : '#0369A1'
+                        }}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : null}
+
+          {/* Dynamic Programme-Specific Form Fields (Strictly Required Fields Only; skipped for IMPRESED custom layout) */}
+          {!isImpresed && requiredDynamicFields.length > 0 && (
             <div
               style={{
                 marginTop: 8,
@@ -547,6 +608,66 @@ export const Step2ProposalDetailsAndBudget = ({
                         onChange={(e) => onEventDataChange(field.key, e.target.value)}
                         placeholder={field.placeholder}
                         required
+                        className="cbm-input"
+                        style={{ height: 32, fontSize: 12.5 }}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Optional Guest Name & Details (e.g., Hackathon) */}
+          {optionalGuestFields.length > 0 && (
+            <div
+              style={{
+                marginTop: 8,
+                padding: '10px 14px',
+                borderRadius: 'var(--radius-md)',
+                backgroundColor: '#FFFFFF',
+                border: '1px solid var(--border)'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                <h3 style={{ margin: 0, fontSize: 12, fontWeight: 700, color: 'var(--text-heading)', display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <Users size={13} color="var(--primary)" />
+                  Guest Name &amp; Details <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--text-muted)' }}>(Optional)</span>
+                </h3>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: '8px 12px' }}>
+                {optionalGuestFields.map((field) => {
+                  const val = eventData[field.key] ?? '';
+                  if (field.type === 'textarea') {
+                    return (
+                      <div key={field.key} className="cbm-input-group" style={{ gridColumn: '1 / -1', marginBottom: 0 }}>
+                        <label htmlFor={`field-${field.key}`} className="cbm-label" style={{ fontSize: 11.5, marginBottom: 2 }}>
+                          {field.label}
+                        </label>
+                        <textarea
+                          id={`field-${field.key}`}
+                          value={val}
+                          onChange={(e) => onEventDataChange(field.key, e.target.value)}
+                          placeholder={field.placeholder}
+                          rows={field.rows || 2}
+                          className="cbm-textarea"
+                          style={{ fontSize: 12.5, minHeight: 48, padding: '6px 10px' }}
+                        />
+                      </div>
+                    );
+                  }
+                  return (
+                    <div key={field.key} className="cbm-input-group" style={{ gridColumn: '1 / -1', marginBottom: 0 }}>
+                      <label htmlFor={`field-${field.key}`} className="cbm-label" style={{ fontSize: 11.5, marginBottom: 2 }}>
+                        {field.label}
+                      </label>
+                      <input
+                        id={`field-${field.key}`}
+                        type={field.type || 'text'}
+                        value={val}
+                        onChange={(e) => onEventDataChange(field.key, e.target.value)}
+                        placeholder={field.placeholder}
                         className="cbm-input"
                         style={{ height: 32, fontSize: 12.5 }}
                       />

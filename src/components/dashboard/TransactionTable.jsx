@@ -242,7 +242,7 @@ export const TransactionTable = () => {
                 Date {sortField === 'date' ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
               </th>
               <th>Department</th>
-              <th>Category</th>
+              <th>Category / Subcategory</th>
               <th onClick={() => toggleSort('amount')} style={{ cursor: 'pointer', textAlign: 'right' }}>
                 Amount {sortField === 'amount' ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
               </th>

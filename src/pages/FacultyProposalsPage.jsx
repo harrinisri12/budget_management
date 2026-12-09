@@ -107,37 +107,26 @@ export const FacultyProposalsPage = () => {
             />
           </div>
 
-          {/* Proposals Table with exact required columns:
-              1. Reference number
-              2. Event name
-              3. Category
-              4. Subcategory
-              5. Original proposed amount
-              6. Proposal status
-              7. Settlement status
-              8. Fill Settlement Form action
-          */}
+          {/* Proposals Table with compact non-scrolling columns */}
           <div className="cbm-table-container">
             <table className="cbm-table">
               <thead>
                 <tr>
-                  <th style={{ width: '15%' }}>Reference Number</th>
-                  <th style={{ width: '22%' }}>Event Name</th>
-                  <th style={{ width: '14%' }}>Category</th>
-                  <th style={{ width: '13%' }}>Subcategory</th>
-                  <th style={{ width: '11%', textAlign: 'right' }}>Proposed Amount</th>
-                  <th style={{ width: '10%' }}>Proposal Status</th>
-                  <th style={{ width: '15%' }}>Settlement Status</th>
-                  <th style={{ width: '15%', textAlign: 'center' }}>Actions</th>
+                  <th>Proposal / Event</th>
+                  <th>Category / Subcategory</th>
+                  <th style={{ textAlign: 'right' }}>Proposed Amount</th>
+                  <th>Proposal Status</th>
+                  <th>Settlement Status</th>
+                  <th style={{ textAlign: 'center' }}>Actions</th>
                 </tr>
               </thead>
 
               <tbody>
                 {loading ? (
-                  <TableSkeleton rows={4} columns={8} />
+                  <TableSkeleton rows={4} columns={6} />
                 ) : filteredProposals.length === 0 ? (
                   <tr>
-                    <td colSpan={8} style={{ textAlign: 'center', padding: '16px 14px', color: 'var(--text-muted)' }}>
+                    <td colSpan={6} style={{ textAlign: 'center', padding: '16px 14px', color: 'var(--text-muted)' }}>
                       <p style={{ fontSize: 13, fontWeight: 500, marginBottom: 6 }}>
                         No matching proposals found.
                       </p>
@@ -164,14 +153,12 @@ export const FacultyProposalsPage = () => {
 
                     return (
                       <tr key={prop.dbId || prop.id}>
-                        {/* 1. Reference Number */}
-                        <td style={{ fontWeight: 700, color: 'var(--primary)', fontFamily: 'monospace', fontSize: 12 }}>
-                          {prop.proposalNumber || prop.proposalId || prop.id}
-                        </td>
-
-                        {/* 2. Event Name */}
-                        <td style={{ fontWeight: 600, color: 'var(--text-heading)' }}>
-                          <div>{prop.title || '—'}</div>
+                        {/* 1. Proposal / Event */}
+                        <td>
+                          <div style={{ fontWeight: 600, color: 'var(--text-heading)' }}>{prop.title || '—'}</div>
+                          <div style={{ fontWeight: 700, color: 'var(--primary)', fontFamily: 'monospace', fontSize: 11.5, marginTop: 2 }}>
+                            {prop.proposalNumber || prop.proposalId || prop.id}
+                          </div>
                           {prop.programDate && (
                             <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 400, marginTop: 2, display: 'flex', alignItems: 'center', gap: 4 }}>
                               <Calendar size={11} /> {prop.programDate}
@@ -179,19 +166,13 @@ export const FacultyProposalsPage = () => {
                           )}
                         </td>
 
-                        {/* 3. Category */}
-                        <td style={{ color: 'var(--text-body)', fontWeight: 500 }}>
-                          {prop.category || '—'}
-                        </td>
-
-                        {/* 4. Subcategory */}
-                        <td style={{ color: 'var(--text-body)' }}>
-                          {prop.subCategory ? (
-                            <span style={{ fontSize: 12, padding: '2px 6px', borderRadius: 4, backgroundColor: 'var(--slate-100)', color: 'var(--slate-700)', fontWeight: 500 }}>
+                        {/* 3. Category / Subcategory */}
+                        <td style={{ color: 'var(--text-body)', fontSize: 12.5 }}>
+                          <div style={{ fontWeight: 600 }}>{prop.category || '—'}</div>
+                          {prop.subCategory && (
+                            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
                               {prop.subCategory}
-                            </span>
-                          ) : (
-                            <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>—</span>
+                            </div>
                           )}
                         </td>
 

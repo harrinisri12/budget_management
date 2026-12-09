@@ -331,25 +331,21 @@ export const AdminProposalsPage = () => {
             <table className="cbm-table">
               <thead>
                 <tr>
-                  <th>Proposal ID</th>
+                  <th>Proposal / Event</th>
                   <th>Faculty Member</th>
-                  <th>Event Name</th>
-                  <th>Category</th>
-                  <th>Subcategory</th>
-                  <th style={{ textAlign: 'right' }}>Proposed Amount</th>
-                  <th style={{ textAlign: 'right' }}>Settlement Amount</th>
-                  <th>Proposal Status</th>
-                  <th>Settlement Status</th>
-                  <th style={{ textAlign: 'center', minWidth: 160 }}>Action</th>
+                  <th>Category / Subcategory</th>
+                  <th style={{ textAlign: 'right' }}>Proposed / Settled</th>
+                  <th>Status</th>
+                  <th style={{ textAlign: 'center' }}>Action</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
-                  <TableSkeleton rows={5} columns={10} />
+                  <TableSkeleton rows={5} columns={6} />
                 ) : filteredProposals.length === 0 ? (
                   <tr>
-                    <td colSpan={10} style={{ textAlign: 'center', padding: '16px 14px', color: 'var(--text-muted)' }}>
-                      No proposals found matching status filter "{filterStatus}".
+                    <td colSpan={6} style={{ textAlign: 'center', padding: '16px 14px', color: 'var(--text-muted)' }}>
+                      No proposals found matching status filter &quot;{filterStatus}&quot;.
                     </td>
                   </tr>
                 ) : (
@@ -370,28 +366,32 @@ export const AdminProposalsPage = () => {
 
                     return (
                       <tr key={propId}>
-                        <td style={{ fontWeight: 600, color: 'var(--primary)' }}>
-                          {prop.proposalNumber || prop.proposalId || prop.id}
+                        <td>
+                          <div style={{ color: 'var(--text-heading)', fontWeight: 600 }}>{prop.title}</div>
+                          <div style={{ fontWeight: 600, color: 'var(--primary)', fontFamily: 'monospace', fontSize: 11.5, marginTop: 2 }}>
+                            {prop.proposalNumber || prop.proposalId || prop.id}
+                          </div>
                         </td>
                         <td style={{ fontWeight: 600, color: 'var(--text-heading)' }}>
                           {prop.facultyName || 'Faculty Member'}
                           <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 400 }}>{prop.facultyEmail}</div>
                         </td>
-                        <td style={{ color: 'var(--text-heading)', fontWeight: 600 }}>{prop.title}</td>
-                        <td style={{ color: 'var(--text-body)', fontWeight: 500 }}>
-                          {prop.category || '—'}
-                        </td>
-                        <td style={{ color: 'var(--text-muted)', fontSize: 12 }}>
-                          {prop.subCategory || 'General'}
-                        </td>
-                        <td style={{ fontWeight: 700, color: 'var(--text-heading)', textAlign: 'right' }}>
-                          ₹{Number(prop.amount).toLocaleString('en-IN')}
+                        <td style={{ color: 'var(--text-body)', fontSize: 12.5 }}>
+                          <div style={{ fontWeight: 600 }}>{prop.category || '—'}</div>
+                          {prop.subCategory && (
+                            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+                              {prop.subCategory}
+                            </div>
+                          )}
                         </td>
                         <td style={{ textAlign: 'right' }}>
+                          <div style={{ fontWeight: 700, color: 'var(--text-heading)' }}>
+                            ₹{Number(prop.amount).toLocaleString('en-IN')}
+                          </div>
                           {isSettled && displaySettlementAmt != null ? (
-                            <div>
-                              <span style={{ fontWeight: 700, color: '#0369A1' }}>
-                                ₹{Number(displaySettlementAmt).toLocaleString('en-IN')}
+                            <div style={{ marginTop: 2 }}>
+                              <span style={{ fontSize: 11.5, fontWeight: 700, color: '#0369A1' }}>
+                                Settled: ₹{Number(displaySettlementAmt).toLocaleString('en-IN')}
                               </span>
                               {Number(displaySettlementAmt) !== Number(prop.amount) && (
                                 <div style={{ fontSize: 10.5, color: Number(displaySettlementAmt) < Number(prop.amount) ? 'var(--success-text)' : 'var(--danger-text)', fontWeight: 600 }}>
@@ -402,17 +402,12 @@ export const AdminProposalsPage = () => {
                               )}
                             </div>
                           ) : isPendingSettlement && displaySettlementAmt != null ? (
-                            <div>
-                              <span style={{ fontWeight: 700, color: '#92400E' }}>
-                                ₹{Number(displaySettlementAmt).toLocaleString('en-IN')}
+                            <div style={{ marginTop: 2 }}>
+                              <span style={{ fontSize: 11.5, fontWeight: 700, color: '#92400E' }}>
+                                Claim: ₹{Number(displaySettlementAmt).toLocaleString('en-IN')}
                               </span>
-                              <div style={{ fontSize: 10.5, color: '#92400E', fontWeight: 600 }}>
-                                Submitted by Faculty
-                              </div>
                             </div>
-                          ) : (
-                            <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>—</span>
-                          )}
+                          ) : null}
                         </td>
                         <td>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -422,22 +417,20 @@ export const AdminProposalsPage = () => {
                                 <Clock size={10} /> 24h retention
                               </span>
                             )}
+                            {isSettled ? (
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 10.5, fontWeight: 700, color: '#0369A1', backgroundColor: '#E0F2FE', padding: '2px 6px', borderRadius: 3, width: 'fit-content' }}>
+                                <Check size={10} /> Accepted
+                              </span>
+                            ) : isPendingSettlement ? (
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 10.5, fontWeight: 700, color: '#92400E', backgroundColor: '#FEF3C7', padding: '2px 6px', borderRadius: 3, width: 'fit-content' }}>
+                                <Receipt size={10} /> Pending Admin Review
+                              </span>
+                            ) : (
+                              <span style={{ fontSize: 10.5, color: 'var(--text-muted)', fontWeight: 500 }}>
+                                Unsettled
+                              </span>
+                            )}
                           </div>
-                        </td>
-                        <td>
-                          {isSettled ? (
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11, fontWeight: 700, color: '#0369A1', backgroundColor: '#E0F2FE', padding: '2px 7px', borderRadius: 3, width: 'fit-content' }}>
-                              <Check size={11} /> Accepted
-                            </span>
-                          ) : isPendingSettlement ? (
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11, fontWeight: 700, color: '#92400E', backgroundColor: '#FEF3C7', padding: '2px 7px', borderRadius: 3, width: 'fit-content' }}>
-                              <Receipt size={11} /> Pending Admin Review
-                            </span>
-                          ) : (
-                            <span style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 500 }}>
-                              Unsettled
-                            </span>
-                          )}
                         </td>
                         <td style={{ textAlign: 'center' }}>
                           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>

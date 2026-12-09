@@ -165,11 +165,9 @@ export const FacultyDashboardPage = () => {
             <table className="cbm-table">
               <thead>
                 <tr>
-                  <th>Proposal ID</th>
-                  <th>Date</th>
-                  <th>Category</th>
-                  <th>Program Title</th>
-                  <th>Program Date</th>
+                  <th>Proposal / Event</th>
+                  <th>Category / Subcategory</th>
+                  <th>Dates</th>
                   <th style={{ textAlign: 'right' }}>Proposed Amount</th>
                   <th>Status</th>
                   <th style={{ textAlign: 'center' }}>Action</th>
@@ -177,10 +175,10 @@ export const FacultyDashboardPage = () => {
               </thead>
               <tbody>
                 {loading ? (
-                  <TableSkeleton rows={3} columns={8} />
+                  <TableSkeleton rows={3} columns={6} />
                 ) : metrics.proposals.length === 0 ? (
                   <tr>
-                    <td colSpan={8} style={{ textAlign: 'center', padding: '16px 14px', color: 'var(--text-muted)' }}>
+                    <td colSpan={6} style={{ textAlign: 'center', padding: '16px 14px', color: 'var(--text-muted)' }}>
                       <p style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>No proposals submitted yet.</p>
                       <button
                         onClick={() => navigate('/faculty/proposal/new')}
@@ -195,11 +193,24 @@ export const FacultyDashboardPage = () => {
                 ) : (
                   metrics.proposals.slice(0, 5).map((prop) => (
                     <tr key={prop.dbId || prop.id}>
-                      <td style={{ fontWeight: 600, color: 'var(--primary)' }}>{prop.proposalNumber || prop.proposalId || prop.id}</td>
-                      <td style={{ color: 'var(--text-muted)', fontSize: 12.5 }}>{prop.proposalDate}</td>
-                      <td style={{ color: 'var(--text-body)', fontWeight: 500 }}>{prop.category}</td>
-                      <td style={{ color: 'var(--text-heading)', fontWeight: 600 }}>{prop.title}</td>
-                      <td style={{ color: 'var(--text-muted)', fontSize: 12.5 }}>{prop.programDate}</td>
+                      <td>
+                        <div style={{ color: 'var(--text-heading)', fontWeight: 600 }}>{prop.title}</div>
+                        <div style={{ fontWeight: 600, color: 'var(--primary)', fontFamily: 'monospace', fontSize: 11.5, marginTop: 2 }}>
+                          {prop.proposalNumber || prop.proposalId || prop.id}
+                        </div>
+                      </td>
+                      <td style={{ color: 'var(--text-body)', fontSize: 12.5 }}>
+                        <div style={{ fontWeight: 600 }}>{prop.category || '—'}</div>
+                        {prop.subCategory && (
+                          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+                            {prop.subCategory}
+                          </div>
+                        )}
+                      </td>
+                      <td style={{ color: 'var(--text-muted)', fontSize: 11.5 }}>
+                        <div>Sub: {prop.proposalDate || '—'}</div>
+                        {prop.programDate && <div>Prog: {prop.programDate}</div>}
+                      </td>
                       <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--text-heading)' }}>
                         ₹{Number(prop.amount).toLocaleString('en-IN')}
                       </td>

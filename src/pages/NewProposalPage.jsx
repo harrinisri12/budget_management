@@ -6,7 +6,12 @@ import { ProposalStepper } from '../components/proposal/ProposalStepper';
 import { Step1ProposalConfig } from '../components/proposal/Step1ProposalConfig';
 import { Step2ProposalDetailsAndBudget } from '../components/proposal/Step2ProposalDetailsAndBudget';
 import { Step3ReviewAndSubmit } from '../components/proposal/Step3ReviewAndSubmit';
-import { getProposalSchema, calculateHackathonDuration } from '../config/proposalFormSchemas';
+import {
+  getProposalSchema,
+  calculateHackathonDuration,
+  isRecurringOrNonRecurringCategory,
+  formatMonthLabel
+} from '../config/proposalFormSchemas';
 import { slugify } from '../utils/slugify';
 import { api } from '../lib/api';
 import { supabase } from '../lib/supabase';
@@ -436,12 +441,16 @@ export const NewProposalPage = () => {
       return;
     }
 
-    if (!title.trim()) {
+    const isImpresed = activeSchema.type === 'impresed';
+    const isRecurringFlow = isRecurringOrNonRecurringCategory(selectedCategoryName, activeSchema.type);
+    const hideStandardProgrammeHeader = isImpresed || isRecurringFlow;
+
+    if (!hideStandardProgrammeHeader && !title.trim()) {
       setSubmissionError('Please enter the Programme Title.');
       return;
     }
 
-    if (!programDate) {
+    if (!hideStandardProgrammeHeader && !programDate) {
       setSubmissionError('Please select the Programme Start Date.');
       return;
     }
@@ -475,8 +484,26 @@ export const NewProposalPage = () => {
       const gName = eventData.guestName || eventData.resourcePersonName || '';
       const gDesig = eventData.guestDesignation || eventData.resourcePersonDesignation || '';
       const gOrg = eventData.guestOrg || eventData.resourcePersonOrg || '';
-      const parts = [gName, gDesig, gOrg].filter(Boolean);
+      const gExtra = eventData.guestDetails || '';
+      const parts = [gName, gDesig, gOrg, gExtra].filter(Boolean);
       formattedGuestDetails = parts.join(', ');
+
+      // Derive fallback proposal title for IMPRESED / Recurring / Non-Recurring forms
+      const resolvedTitle = title.trim() || (
+        isImpresed
+          ? `IMPRESED - ${formatMonthLabel(eventData.imprestMonth) || 'Monthly Requisition'}`
+          : String(
+              eventData.equipmentName ||
+              eventData.furnitureType ||
+              eventData.softwareName ||
+              eventData.itemName ||
+              eventData.serviceDescription ||
+              eventData.activityTitle ||
+              selectedSubCategoryName ||
+              selectedCategoryName
+            ).trim().slice(0, 120)
+      );
+      const resolvedProgramDate = hideStandardProgrammeHeader ? (programDate || null) : programDate;
 
       // Hackathon duration calculation and manual entry resolution
       const computedHackathonDuration = activeSchema.type === 'hackathon'
@@ -510,8 +537,8 @@ export const NewProposalPage = () => {
         letterId: trimmedLetterId,
         documentDetails,
         programmeDetails: {
-          title: title.trim(),
-          programDate,
+          title: resolvedTitle,
+          programDate: resolvedProgramDate,
           endDate: endDate || null,
           startTime,
           endTime,
@@ -519,7 +546,7 @@ export const NewProposalPage = () => {
           duration: effectiveDurationText,
           venue,
           programmeLevel,
-          audiences: selectedAudiences,
+          audiences: hideStandardProgrammeHeader ? [] : selectedAudiences,
           coordinator: {
             name: coordinatorName,
             designation: coordinatorDesignation,
@@ -551,8 +578,8 @@ export const NewProposalPage = () => {
         categoryId: selectedCategoryId,
         subCategory: availableSubcategories.length > 0 ? selectedSubCategoryName : '',
         subcategoryId: availableSubcategories.length > 0 ? (selectedSubCategoryId || null) : null,
-        title: title.trim(),
-        programDate,
+        title: resolvedTitle,
+        programDate: resolvedProgramDate,
         guestDetails: formattedGuestDetails,
         eventDetails: richEventDetails,
         amount: totalProposedAmount

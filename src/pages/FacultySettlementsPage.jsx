@@ -354,37 +354,34 @@ export const FacultySettlementsPage = () => {
             <table className="cbm-table">
               <thead>
                 <tr>
-                  <th>Reference No.</th>
-                  <th>Academic Year</th>
-                  <th>Event Name</th>
+                  <th>Proposal &amp; Event</th>
                   <th>Category / Subcategory</th>
                   <th>Faculty</th>
                   <th style={{ textAlign: 'right' }}>Approved Amount</th>
-                  <th>Proposal Status</th>
-                  <th>Settlement Status</th>
+                  <th>Status</th>
                   <th style={{ textAlign: 'center' }}>Action</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
-                  <TableSkeleton rows={3} columns={9} />
+                  <TableSkeleton rows={3} columns={6} />
                 ) : eligibleList.length === 0 ? (
                   <tr>
-                    <td colSpan={9} style={{ textAlign: 'center', padding: '20px 14px', color: 'var(--text-muted)' }}>
+                    <td colSpan={6} style={{ textAlign: 'center', padding: '20px 14px', color: 'var(--text-muted)' }}>
                       All of your approved proposals already have a settlement submitted or finalized.
                     </td>
                   </tr>
                 ) : (
                   eligibleList.map((prop) => (
                     <tr key={prop.id}>
-                      <td style={{ fontWeight: 700, color: 'var(--primary)', fontFamily: 'monospace', fontSize: 12 }}>
-                        {prop.proposalNumber}
-                      </td>
-                      <td style={{ color: 'var(--text-body)', fontSize: 12.5 }}>
-                        {prop.academicYear || '—'}
-                      </td>
-                      <td style={{ fontWeight: 600, color: 'var(--text-heading)' }}>
-                        {prop.title}
+                      <td>
+                        <div style={{ fontWeight: 600, color: 'var(--text-heading)' }}>{prop.title}</div>
+                        <div style={{ fontWeight: 700, color: 'var(--primary)', fontFamily: 'monospace', fontSize: 11.5, marginTop: 2 }}>
+                          {prop.proposalNumber}
+                        </div>
+                        {prop.academicYear && (
+                          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{prop.academicYear}</div>
+                        )}
                       </td>
                       <td style={{ color: 'var(--text-body)', fontSize: 12.5 }}>
                         <div style={{ fontWeight: 500 }}>{prop.category || '—'}</div>
@@ -399,12 +396,12 @@ export const FacultySettlementsPage = () => {
                         ₹{Number(prop.approvedAmount || 0).toLocaleString('en-IN')}
                       </td>
                       <td>
-                        <Badge status={prop.proposalStatus || 'Approved'} />
-                      </td>
-                      <td>
-                        <span style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 600 }}>
-                          Not Submitted
-                        </span>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                          <Badge status={prop.proposalStatus || 'Approved'} />
+                          <span style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600 }}>
+                            Not Submitted
+                          </span>
+                        </div>
                       </td>
                       <td style={{ textAlign: 'center' }}>
                         <button
@@ -443,37 +440,34 @@ export const FacultySettlementsPage = () => {
             <table className="cbm-table">
               <thead>
                 <tr>
-                  <th>Reference No.</th>
-                  <th>Academic Year</th>
-                  <th>Event Name</th>
+                  <th>Proposal &amp; Event</th>
                   <th>Category / Subcategory</th>
-                  <th style={{ textAlign: 'right' }}>Approved Amount</th>
-                  <th style={{ textAlign: 'right' }}>Actual Expenditure</th>
-                  <th>Submitted Date</th>
-                  <th>Settlement Status</th>
+                  <th style={{ textAlign: 'right' }}>Approved / Actual</th>
+                  <th>Submitted</th>
+                  <th>Status</th>
                   <th style={{ textAlign: 'center' }}>Action</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
-                  <TableSkeleton rows={3} columns={9} />
+                  <TableSkeleton rows={3} columns={6} />
                 ) : (settlements || []).length === 0 ? (
                   <tr>
-                    <td colSpan={9} style={{ textAlign: 'center', padding: '20px 14px', color: 'var(--text-muted)' }}>
+                    <td colSpan={6} style={{ textAlign: 'center', padding: '20px 14px', color: 'var(--text-muted)' }}>
                       No settlements submitted yet.
                     </td>
                   </tr>
                 ) : (
                   (settlements || []).map((s) => (
                     <tr key={s.id}>
-                      <td style={{ fontWeight: 700, color: 'var(--primary)', fontFamily: 'monospace', fontSize: 12 }}>
-                        {s.proposalNumber}
-                      </td>
-                      <td style={{ fontSize: 12.5, color: 'var(--text-body)' }}>
-                        {s.academicYear || '—'}
-                      </td>
-                      <td style={{ fontWeight: 600, color: 'var(--text-heading)' }}>
-                        {s.eventName}
+                      <td>
+                        <div style={{ fontWeight: 600, color: 'var(--text-heading)' }}>{s.eventName}</div>
+                        <div style={{ fontWeight: 700, color: 'var(--primary)', fontFamily: 'monospace', fontSize: 11.5, marginTop: 2 }}>
+                          {s.proposalNumber}
+                        </div>
+                        {s.academicYear && (
+                          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{s.academicYear}</div>
+                        )}
                       </td>
                       <td style={{ fontSize: 12.5, color: 'var(--text-body)' }}>
                         <div>{s.categoryName}</div>
@@ -481,12 +475,12 @@ export const FacultySettlementsPage = () => {
                           <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{s.subCategory}</div>
                         )}
                       </td>
-                      <td style={{ textAlign: 'right', fontWeight: 600, color: 'var(--text-heading)' }}>
-                        ₹{Number(s.approvedAmount || 0).toLocaleString('en-IN')}
-                      </td>
                       <td style={{ textAlign: 'right' }}>
-                        <div style={{ fontWeight: 700, color: s.isOverBudget ? 'var(--danger-text)' : '#0369A1' }}>
-                          ₹{Number(s.actualAmount || 0).toLocaleString('en-IN')}
+                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                          Approved: ₹{Number(s.approvedAmount || 0).toLocaleString('en-IN')}
+                        </div>
+                        <div style={{ fontWeight: 700, color: s.isOverBudget ? 'var(--danger-text)' : '#0369A1', marginTop: 2 }}>
+                          Actual: ₹{Number(s.actualAmount || 0).toLocaleString('en-IN')}
                         </div>
                         {s.isOverBudget && (
                           <div style={{ fontSize: 10.5, color: 'var(--danger-text)', fontWeight: 600 }}>
@@ -494,7 +488,7 @@ export const FacultySettlementsPage = () => {
                           </div>
                         )}
                       </td>
-                      <td style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                      <td style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                         {formatDateTime(s.submittedAt)}
                       </td>
                       <td>

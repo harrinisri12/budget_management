@@ -177,12 +177,24 @@ router.post('/', authenticateUser, async (req, res) => {
 
     const trimmedCat = category.trim();
 
-    // 3. Validate Title & Program Date & Amount
-    if (!title || !title.trim()) {
+  // 3. Validate Title & Program Date & Amount
+    const activeEventDetails = eventDetails || event_details || {};
+    const schemaType = String(activeEventDetails?.schemaType || '').toLowerCase();
+    const catLower = trimmedCat.toLowerCase();
+    const isProcurementOrImpresed =
+      catLower.includes('recurring') ||
+      catLower.includes('impres') ||
+      ['impresed', 'equipment', 'furniture', 'software', 'consumables', 'services'].includes(schemaType);
+
+    const effectiveTitle = (title && title.trim())
+      ? title.trim()
+      : (isProcurementOrImpresed ? String(subCategory || trimmedCat).trim() : '');
+
+    if (!effectiveTitle) {
       return res.status(400).json({ success: false, error: 'Program / Proposal title is required.' });
     }
 
-    if (!programDate) {
+    if (!isProcurementOrImpresed && !programDate) {
       return res.status(400).json({ success: false, error: 'Date of program is required.' });
     }
 
@@ -192,7 +204,6 @@ router.post('/', authenticateUser, async (req, res) => {
     }
 
     // Schedule sequence validation
-    const activeEventDetails = eventDetails || event_details || {};
     const progDetails = (activeEventDetails && typeof activeEventDetails === 'object') ? activeEventDetails.programmeDetails : null;
     if (progDetails) {
       if (progDetails.endDate && progDetails.endDate < programDate) {
@@ -372,9 +383,9 @@ router.post('/', authenticateUser, async (req, res) => {
       subcategory_id: resolvedSubcategoryId || null,
       category: catRecord.name,
       sub_category: resolvedSubCategoryText || (subCategory || '').trim() || null,
-      title: title.trim(),
+      title: effectiveTitle,
       proposal_date: proposalDate || new Date().toISOString().split('T')[0],
-      program_date: programDate,
+      program_date: programDate || null,
       guest_details: (guestDetails || '').trim() || null,
       event_details: activeEventDetails,
       amount: parsedAmount,

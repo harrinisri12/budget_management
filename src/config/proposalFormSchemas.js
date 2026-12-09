@@ -375,6 +375,25 @@ export const EVENT_SCHEMAS = {
         required: false,
         rows: 2
       },
+      {
+        key: 'guestName',
+        label: 'Guest / Mentor Name',
+        type: 'text',
+        placeholder: 'e.g. Dr. R. Kumar / Chief Guest or Industry Mentor (Optional)',
+        required: false,
+        isGuestField: true,
+        helper: 'Optional guest speaker, chief guest, or external mentor name'
+      },
+      {
+        key: 'guestDetails',
+        label: 'Guest Designation, Organization & Details',
+        type: 'textarea',
+        placeholder: 'e.g. Principal Architect, Zoho Corp — Session role, affiliation, or contact notes (Optional)',
+        required: false,
+        rows: 2,
+        isGuestField: true,
+        helper: 'Optional guest affiliation and details'
+      },
       ...COMMON_OPTIONAL_EVENT_FIELDS
     ]
   },
@@ -1026,35 +1045,18 @@ export const EVENT_SCHEMAS = {
     type: 'impresed',
     name: 'IMPRESED',
     title: 'Imprest Fund Requisition Details',
-    subtitle: 'Departmental contingent imprest fund expenditure and petty cash requisition.',
+    subtitle: 'Monthly departmental contingent imprest fund requisition.',
     badge: 'Imprest Fund',
     defaultFundingSource: 'Department Budget Allocation',
     isEvent: false,
     requiresMultiDay: false,
     fields: [
       {
-        key: 'purposeOfImprest',
-        label: 'Purpose of Imprest Expenditure',
-        type: 'textarea',
-        placeholder: 'e.g. Routine emergency lab repairs, urgent electrical consumables, student competition local courier...',
-        required: true,
-        rows: 2
-      },
-      {
-        key: 'utilizationPeriod',
-        label: 'Expected Period of Utilization',
-        type: 'text',
-        placeholder: 'e.g. Semester Odd 2026-2027',
+        key: 'imprestMonth',
+        label: 'Month',
+        type: 'month',
+        placeholder: 'Select month',
         required: true
-      },
-      {
-        key: 'otherDetails',
-        label: 'Special Requirements / Administrative Notes',
-        type: 'textarea',
-        placeholder: 'Any special approval references or ledger notes (Optional)...',
-        required: false,
-        rows: 2,
-        helper: 'Optional'
       }
     ]
   },
@@ -1081,6 +1083,28 @@ export const EVENT_SCHEMAS = {
 function cleanTerm(text) {
   if (!text) return '';
   return String(text).toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+/**
+ * Returns true for Recurring / Non-Recurring procurement categories where
+ * Programme Title, Programme Dates, and Target Audience are not required.
+ */
+export function isRecurringOrNonRecurringCategory(categoryName = '', schemaType = '') {
+  const cat = cleanTerm(categoryName);
+  if (cat.includes('recurring')) return true;
+  return ['equipment', 'furniture', 'software', 'consumables', 'services'].includes(schemaType);
+}
+
+/**
+ * Formats a YYYY-MM value (from <input type="month">) into readable "Month YYYY".
+ */
+export function formatMonthLabel(monthValue = '') {
+  if (!monthValue) return '';
+  const match = String(monthValue).trim().match(/^(\d{4})-(\d{2})$/);
+  if (!match) return String(monthValue);
+  const dt = new Date(Number(match[1]), Number(match[2]) - 1, 1);
+  if (isNaN(dt.getTime())) return String(monthValue);
+  return dt.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
 }
 
 /**

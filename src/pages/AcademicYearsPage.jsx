@@ -1586,27 +1586,28 @@ export const AcademicYearsPage = () => {
                     <table className="cbm-table">
                       <thead>
                         <tr>
-                          <th>Category Name</th>
-                          <th>Subcategories</th>
+                          <th>Category / Subcategories</th>
                           <th style={{ textAlign: 'right' }}>Category Budget</th>
                         </tr>
                       </thead>
                       <tbody>
                         {categories.map((cat) => (
                           <tr key={cat.id}>
-                            <td style={{ fontWeight: 700, color: 'var(--text-heading)' }}>
-                              {cat.name}
+                            <td>
+                              <div style={{ fontWeight: 700, color: 'var(--text-heading)' }}>
+                                {cat.name}
+                              </div>
                               {cat.description && (
                                 <div style={{ fontSize: 11.5, fontWeight: 400, color: 'var(--text-muted)', marginTop: 2 }}>
                                   {cat.description}
                                 </div>
                               )}
-                            </td>
-                            <td>
                               {(!cat.subcategories || cat.subcategories.length === 0) ? (
-                                <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>None (Direct Category)</span>
+                                <div style={{ color: 'var(--text-muted)', fontSize: 11.5, marginTop: 4 }}>
+                                  None (Direct Category)
+                                </div>
                               ) : (
-                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
                                   {cat.subcategories.map(s => (
                                     <span
                                       key={s.id}
@@ -1634,7 +1635,7 @@ export const AcademicYearsPage = () => {
                       </tbody>
                       <tfoot>
                         <tr style={{ backgroundColor: 'var(--bg-page)', fontWeight: 800 }}>
-                          <td colSpan={2} style={{ textAlign: 'right' }}>ANNUAL TOTAL:</td>
+                          <td style={{ textAlign: 'right' }}>ANNUAL TOTAL:</td>
                           <td style={{ textAlign: 'right', fontSize: 16, color: 'var(--gold-text)' }}>
                             ₹{calculatedAnnualBudget.toLocaleString('en-IN')}
                           </td>
