@@ -16,11 +16,12 @@ export const Badge = ({ status, text }) => {
   } else if (
     normalized === 'pending' ||
     normalized === 'pending admin review' ||
-    normalized === 'pending submission'
+    normalized === 'pending submission' ||
+    normalized === 'cancellation requested'
   ) {
     variantClass = 'cbm-badge-warning';
     dotClass = 'cbm-dot-warning';
-  } else if (normalized === 'rejected' || normalized === 'inactive') {
+  } else if (normalized === 'rejected' || normalized === 'cancelled' || normalized === 'inactive') {
     variantClass = 'cbm-badge-danger';
     dotClass = 'cbm-dot-danger';
   } else if (normalized === 'under review' || normalized === 'in review') {

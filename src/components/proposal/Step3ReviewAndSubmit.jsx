@@ -139,7 +139,7 @@ export const Step3ReviewAndSubmit = ({
     const finalDocName =
       submittedProposal?.eventDetails?.documentDetails?.fileName ||
       letterFile?.name ||
-      'Sanction Letter Attached';
+      'Approval Form / Letter Attached';
 
     const handleCopyId = () => {
       if (navigator?.clipboard) {
@@ -268,7 +268,7 @@ export const Step3ReviewAndSubmit = ({
               </div>
 
               <div>
-                <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Sanction Letter ID</span>
+                <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Approval Form / Letter ID</span>
                 <p style={{ margin: '2px 0 0 0', fontSize: 12, fontWeight: 600, color: 'var(--text-body)' }}>
                   {finalLetterId || '—'}
                 </p>
@@ -577,6 +577,32 @@ export const Step3ReviewAndSubmit = ({
                 </div>
               </div>
 
+              {/* Equipment Products Breakdown Table (if Equipment) */}
+              {schema?.type === 'equipment' && Array.isArray(eventData.equipmentProducts) && eventData.equipmentProducts.length > 0 && (
+                <div style={{ marginTop: 4, borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)', backgroundColor: '#FFFFFF', overflow: 'hidden' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11.5 }}>
+                    <thead>
+                      <tr style={{ backgroundColor: 'var(--bg-page)', borderBottom: '1px solid var(--border)', textAlign: 'left' }}>
+                        <th style={{ padding: '6px 8px', fontWeight: 700, color: 'var(--text-muted)' }}>Product</th>
+                        <th style={{ padding: '6px 8px', fontWeight: 700, color: 'var(--text-muted)', textAlign: 'right' }}>Per Unit (₹)</th>
+                        <th style={{ padding: '6px 8px', fontWeight: 700, color: 'var(--text-muted)', textAlign: 'right' }}>Units</th>
+                        <th style={{ padding: '6px 8px', fontWeight: 700, color: 'var(--text-muted)', textAlign: 'right' }}>Total (₹)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {eventData.equipmentProducts.map((prod, idx) => (
+                        <tr key={prod.id || idx} style={{ borderBottom: idx < eventData.equipmentProducts.length - 1 ? '1px solid var(--border-subtle)' : 'none' }}>
+                          <td style={{ padding: '6px 8px', fontWeight: 600, color: 'var(--text-heading)' }}>{prod.productName || '—'}</td>
+                          <td style={{ padding: '6px 8px', textAlign: 'right', color: 'var(--text-body)' }}>₹{Number(prod.unitPrice || 0).toLocaleString('en-IN')}</td>
+                          <td style={{ padding: '6px 8px', textAlign: 'right', color: 'var(--text-body)' }}>{Number(prod.units || 0)}</td>
+                          <td style={{ padding: '6px 8px', textAlign: 'right', fontWeight: 700, color: 'var(--primary)' }}>₹{Number(prod.totalPrice || 0).toLocaleString('en-IN')}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
               {/* Budget Justification (Displayed only when provided) */}
               {budgetRemarks && budgetRemarks.trim() && (
                 <div style={{ padding: '6px 10px', borderRadius: 'var(--radius-sm)', backgroundColor: '#FFFFFF', border: '1px solid var(--border)', fontSize: 11.5 }}>
@@ -597,13 +623,13 @@ export const Step3ReviewAndSubmit = ({
             </div>
           </div>
 
-          {/* SECTION 4: SANCTION LETTER & DOCUMENT ATTACHMENT */}
+          {/* SECTION 4: APPROVAL FORM / LETTER & DOCUMENT ATTACHMENT */}
           <div style={{ padding: '10px 14px', borderRadius: 'var(--radius-md)', backgroundColor: '#FAFAFA', border: '1px solid var(--border)' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <FileText size={14} color="var(--primary)" />
                 <h3 style={{ margin: 0, fontSize: 12.5, fontWeight: 700, color: 'var(--text-heading)' }}>
-                  4. Sanction Document
+                  4. Approval Form / Letter
                 </h3>
                 <span
                   style={{
@@ -692,7 +718,7 @@ export const Step3ReviewAndSubmit = ({
                   role="alert"
                 >
                   <AlertCircle size={13} style={{ flexShrink: 0 }} />
-                  <span>Missing required sanction documents. Click Edit to provide Letter ID and PDF.</span>
+                  <span>Missing required approval form / letter documents. Click Edit to provide Letter ID and PDF.</span>
                 </div>
               )}
             </div>
@@ -735,7 +761,7 @@ export const Step3ReviewAndSubmit = ({
             style={{ height: 38, padding: '0 20px', fontSize: 13 }}
             title={
               !isDocumentStepValid
-                ? 'Both Sanction Letter ID and Approval Letter (PDF) are mandatory.'
+                ? 'Both Approval Form / Letter ID and PDF Document are mandatory.'
                 : (!numericAmount ? 'Valid budget amount required' : '')
             }
           >
@@ -776,7 +802,7 @@ export const Step3ReviewAndSubmit = ({
                 Confirm Proposal Submission
               </h3>
               <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 8, lineHeight: 1.5 }}>
-                Are you sure you want to submit this budget proposal for <strong>{title}</strong> totaling <strong>₹{numericAmount.toLocaleString('en-IN')}</strong>?
+                Are you sure you want to submit this budget proposal for <strong>{title || subCategoryName || categoryName}</strong> totaling <strong>₹{numericAmount.toLocaleString('en-IN')}</strong>?
               </p>
 
               <div
@@ -803,11 +829,11 @@ export const Step3ReviewAndSubmit = ({
                   <span style={{ fontWeight: 600 }}>{fundingSource}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                  <span style={{ color: 'var(--text-muted)' }}>Sanction Letter ID:</span>
+                  <span style={{ color: 'var(--text-muted)' }}>Approval Form / Letter ID:</span>
                   <span style={{ fontWeight: 600 }}>{trimmedLetterId}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                  <span style={{ color: 'var(--text-muted)' }}>Approval Document (PDF):</span>
+                  <span style={{ color: 'var(--text-muted)' }}>Approval Form / Letter (PDF):</span>
                   <span style={{ fontWeight: 600 }}>{letterFile?.name || 'None'}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4, paddingTop: 4, borderTop: '1px dashed var(--border)' }}>

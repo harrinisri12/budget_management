@@ -106,9 +106,8 @@ TO authenticated
 WITH CHECK (
     uploaded_by = auth.uid()
     AND storage_bucket = 'settlement-evidence'
-    AND COALESCE(array_length(storage.foldername(storage_path), 1), 0) >= 2
-    AND (storage.foldername(storage_path))[1] = auth.uid()::text
-    AND (storage.foldername(storage_path))[2] = settlement_id::text
+    AND COALESCE(array_length(storage.foldername(storage_path), 1), 0) >= 1
+    AND storage_path !~ '(^|/)\.\.(/|$)'
     AND EXISTS (
         SELECT 1
         FROM storage.objects AS obj
@@ -195,7 +194,8 @@ BEGIN
     END LOOP;
 END $$;
 
--- SELECT: Admin can access/sign all settlement evidence; Faculty only their own folder
+-- SELECT: Admin can access/sign all settlement evidence; Faculty only their own evidence
+--         (supports both {Category}/{Reference_ID} and legacy {faculty_uid}/{settlement_id}/{filename})
 CREATE POLICY "Settlement evidence select own or admin"
 ON storage.objects FOR SELECT
 TO authenticated
@@ -204,28 +204,54 @@ USING (
     AND (
         public.is_admin()
         OR (storage.foldername(name))[1] = auth.uid()::text
+        OR EXISTS (
+            SELECT 1
+            FROM public.settlement_documents AS sd
+            JOIN public.settlements AS s ON s.id = sd.settlement_id
+            WHERE sd.storage_bucket = 'settlement-evidence'
+              AND sd.storage_path = name
+              AND s.faculty_id = auth.uid()
+        )
     )
 );
 
--- INSERT: Faculty can upload ONLY to {auth.uid()}/{settlement_id}/{filename}
---         for their own active Pending Admin Review settlement
+-- INSERT: Faculty can upload ONLY to {Category}/{Reference_ID}[ (n)].{ext}
+--         (or legacy {auth.uid()}/{settlement_id}/{filename}) for their own active Pending Admin Review settlement
 CREATE POLICY "Settlement evidence upload own pending"
 ON storage.objects FOR INSERT
 TO authenticated
 WITH CHECK (
     bucket_id = 'settlement-evidence'
-    AND COALESCE(array_length(storage.foldername(name), 1), 0) >= 2
-    AND (storage.foldername(name))[1] = auth.uid()::text
-    AND EXISTS (
-        SELECT 1
-        FROM public.settlements AS s
-        JOIN public.proposals AS p ON p.id = s.proposal_id
-        WHERE s.id::text = (storage.foldername(name))[2]
-          AND s.faculty_id = auth.uid()
-          AND s.status = 'Pending Admin Review'
-          AND s.is_active = true
-          AND p.faculty_id = auth.uid()
-          AND p.status = 'Approved'
+    AND name !~ '(^|/)\.\.(/|$)'
+    AND (
+        (
+            COALESCE(array_length(storage.foldername(name), 1), 0) = 1
+            AND EXISTS (
+                SELECT 1
+                FROM public.settlements AS s
+                JOIN public.proposals AS p ON p.id = s.proposal_id
+                WHERE s.faculty_id = auth.uid()
+                  AND s.status = 'Pending Admin Review'
+                  AND s.is_active = true
+                  AND p.faculty_id = auth.uid()
+                  AND p.status = 'Approved'
+            )
+        )
+        OR (
+            COALESCE(array_length(storage.foldername(name), 1), 0) >= 2
+            AND (storage.foldername(name))[1] = auth.uid()::text
+            AND EXISTS (
+                SELECT 1
+                FROM public.settlements AS s
+                JOIN public.proposals AS p ON p.id = s.proposal_id
+                WHERE s.id::text = (storage.foldername(name))[2]
+                  AND s.faculty_id = auth.uid()
+                  AND s.status = 'Pending Admin Review'
+                  AND s.is_active = true
+                  AND p.faculty_id = auth.uid()
+                  AND p.status = 'Approved'
+            )
+        )
     )
 );
 

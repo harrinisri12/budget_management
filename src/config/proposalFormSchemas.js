@@ -566,6 +566,15 @@ export const EVENT_SCHEMAS = {
         required: true
       },
       {
+        key: 'totalHours',
+        label: 'Total No. of Hours',
+        type: 'number',
+        placeholder: 'e.g. 12',
+        required: true,
+        min: 0.5,
+        step: 0.5
+      },
+      {
         key: 'hostName',
         label: 'Internal Host Faculty Name',
         type: 'text',
@@ -602,6 +611,13 @@ export const EVENT_SCHEMAS = {
     requiresMultiDay: false,
     fields: [
       {
+        key: 'computerCenterNo',
+        label: 'Computer Center (CC No.)',
+        type: 'select',
+        options: Array.from({ length: 12 }, (_, i) => `CC-${i + 1}`),
+        required: true
+      },
+      {
         key: 'equipmentName',
         label: 'Equipment Name & Model Specification',
         type: 'text',
@@ -625,18 +641,10 @@ export const EVENT_SCHEMAS = {
         rows: 2
       },
       {
-        key: 'quantity',
-        label: 'Quantity Required',
-        type: 'number',
-        placeholder: 'e.g. 2',
-        required: true,
-        min: 1
-      },
-      {
         key: 'targetLocation',
         label: 'Intended Department / Usage Location',
         type: 'text',
-        placeholder: 'e.g. Advanced Computing Lab (CC-4) / Server Room',
+        placeholder: 'e.g. Advanced Computing Lab / Server Room',
         required: true
       },
       {
@@ -1089,9 +1097,10 @@ function cleanTerm(text) {
  * Returns true for Recurring / Non-Recurring procurement categories where
  * Programme Title, Programme Dates, and Target Audience are not required.
  */
-export function isRecurringOrNonRecurringCategory(categoryName = '', schemaType = '') {
+export function isRecurringOrNonRecurringCategory(categoryName = '', schemaType = '', subCategoryName = '') {
   const cat = cleanTerm(categoryName);
-  if (cat.includes('recurring')) return true;
+  const sub = cleanTerm(subCategoryName);
+  if (cat.includes('recurring') || sub.includes('recurring')) return true;
   return ['equipment', 'furniture', 'software', 'consumables', 'services'].includes(schemaType);
 }
 

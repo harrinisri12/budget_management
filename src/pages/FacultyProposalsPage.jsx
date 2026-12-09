@@ -12,19 +12,23 @@ import {
   Filter,
   CheckCircle2,
   Clock,
-  Calendar
+  Calendar,
+  XCircle
 } from 'lucide-react';
 
 export const FacultyProposalsPage = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { getFacultyMetrics, loading } = useBudget();
+  const { getFacultyMetrics, requestProposalCancellation, loading } = useBudget();
 
   const metrics = getFacultyMetrics(user?.email);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [selectedProposal, setSelectedProposal] = useState(null);
+  const [cancelTarget, setCancelTarget] = useState(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [isCancelling, setIsCancelling] = useState(false);
 
   const proposals = useMemo(() => metrics?.proposals || [], [metrics?.proposals]);
 
@@ -53,6 +57,7 @@ export const FacultyProposalsPage = () => {
         if (statusFilter === 'Pending Admin Review' && !isPendingSettlement) return false;
         if (statusFilter === 'Settled' && !isSettled) return false;
         if (statusFilter === 'Rejected' && normStatus !== 'rejected') return false;
+        if (statusFilter === 'Cancelled' && normStatus !== 'cancelled') return false;
       }
 
       if (!searchTerm.trim()) return true;
@@ -120,7 +125,7 @@ export const FacultyProposalsPage = () => {
               <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-heading)', display: 'flex', alignItems: 'center', gap: 5 }}>
                 <Filter size={14} style={{ color: 'var(--slate-500)' }} /> Status:
               </span>
-              {['All', 'Pending', 'Approved', 'Pending Admin Review', 'Settled', 'Rejected'].map((st) => (
+              {['All', 'Pending', 'Approved', 'Pending Admin Review', 'Settled', 'Rejected', 'Cancelled'].map((st) => (
                 <button
                   key={st}
                   type="button"
@@ -254,6 +259,16 @@ export const FacultyProposalsPage = () => {
                         {/* 6. Proposal Status */}
                         <td>
                           <Badge status={prop.status} />
+                          {prop.cancellationStatus === 'Requested' && (
+                            <div style={{ marginTop: 4 }}>
+                              <Badge status="Cancellation Requested" />
+                            </div>
+                          )}
+                          {prop.cancellationStatus === 'Rejected' && prop.status !== 'Cancelled' && (
+                            <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 2 }}>
+                              Cancel declined
+                            </div>
+                          )}
                           {isRejected && prop.rejectedAt && (
                             <div style={{ fontSize: 10, color: 'var(--danger-text)', marginTop: 2 }}>
                               24h retention
@@ -330,7 +345,7 @@ export const FacultyProposalsPage = () => {
                           )}
                         </td>
 
-                        {/* 8. Actions (Details only; settlement submission lives in Settlements page) */}
+                        {/* 8. Actions (Details + Request Cancellation when eligible) */}
                         <td style={{ textAlign: 'center' }}>
                           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
                             <button
@@ -354,6 +369,36 @@ export const FacultyProposalsPage = () => {
                               <Eye size={12} />
                               <span>Details</span>
                             </button>
+                            {!isRejected &&
+                              String(prop.status || '').toLowerCase() !== 'cancelled' &&
+                              !isSettled &&
+                              !isPendingSettlement &&
+                              prop.cancellationStatus !== 'Requested' && (
+                                <button
+                                  onClick={() => {
+                                    setCancelTarget(prop);
+                                    setCancelReason('');
+                                  }}
+                                  style={{
+                                    padding: '3px 8px',
+                                    borderRadius: 'var(--radius-sm)',
+                                    backgroundColor: 'var(--danger-bg)',
+                                    color: 'var(--danger-text)',
+                                    border: '1px solid var(--danger-border)',
+                                    fontWeight: 600,
+                                    fontSize: 11.5,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 4,
+                                    cursor: 'pointer',
+                                    height: 28
+                                  }}
+                                  title="Request Admin to cancel this proposal"
+                                >
+                                  <XCircle size={12} />
+                                  <span>Cancel</span>
+                                </button>
+                              )}
                           </div>
                         </td>
                       </tr>
@@ -437,7 +482,7 @@ export const FacultyProposalsPage = () => {
                   selectedProposal.eventDetails?.documentDetails?.driveUrl) && (
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: 12, paddingBottom: 8, borderBottom: '1px solid var(--border-subtle)' }}>
                       <div>
-                        <span style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Sanction Letter ID</span>
+                        <span style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Approval Form / Letter ID</span>
                         <p style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-heading)', marginTop: 1 }}>
                           {selectedProposal.eventDetails?.letterId || selectedProposal.eventDetails?.documentDetails?.letterId || '—'}
                         </p>
@@ -568,6 +613,75 @@ export const FacultyProposalsPage = () => {
               >
                 Close
               </button>
+            </div>
+          </div>
+        )}
+
+        {/* Cancel Proposal Confirmation Modal */}
+        {cancelTarget && (
+          <div className="cbm-modal-backdrop" onClick={() => !isCancelling && setCancelTarget(null)}>
+            <div className="cbm-modal-content" style={{ maxWidth: 440 }} onClick={(e) => e.stopPropagation()}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+                <XCircle size={18} color="var(--danger)" />
+                <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: 'var(--text-heading)' }}>
+                  Request Proposal Cancellation
+                </h3>
+              </div>
+              <p style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 12, lineHeight: 1.5 }}>
+                Request cancellation for <strong>{cancelTarget.title}</strong> ({cancelTarget.proposalNumber || cancelTarget.id})?
+                An immediate notification will be sent to Admin to accept or decline this cancellation.
+              </p>
+
+              <div className="cbm-input-group" style={{ marginBottom: 14 }}>
+                <label className="cbm-label" style={{ fontSize: 12 }}>
+                  Cancellation Reason <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(Optional)</span>
+                </label>
+                <textarea
+                  rows={3}
+                  className="cbm-textarea"
+                  value={cancelReason}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                  placeholder="Briefly state why you want to cancel this proposal..."
+                  disabled={isCancelling}
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button
+                  type="button"
+                  disabled={isCancelling}
+                  onClick={() => setCancelTarget(null)}
+                  className="cbm-btn cbm-btn-outline cbm-btn-sm"
+                >
+                  Keep Proposal
+                </button>
+                <button
+                  type="button"
+                  disabled={isCancelling}
+                  onClick={async () => {
+                    setIsCancelling(true);
+                    const res = await requestProposalCancellation(cancelTarget, cancelReason);
+                    setIsCancelling(false);
+                    if (res?.success) {
+                      setCancelTarget(null);
+                      setCancelReason('');
+                    }
+                  }}
+                  style={{
+                    padding: '6px 14px',
+                    borderRadius: 'var(--radius-sm)',
+                    backgroundColor: 'var(--danger)',
+                    color: '#FFFFFF',
+                    border: 'none',
+                    fontWeight: 600,
+                    fontSize: 12.5,
+                    cursor: isCancelling ? 'not-allowed' : 'pointer',
+                    opacity: isCancelling ? 0.7 : 1
+                  }}
+                >
+                  {isCancelling ? 'Sending...' : 'Send Cancellation Request'}
+                </button>
+              </div>
             </div>
           </div>
         )}

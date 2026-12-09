@@ -30,6 +30,7 @@ export const AdminProposalsPage = () => {
     activeAcademicYear,
     acceptProposal,
     rejectProposal,
+    reviewProposalCancellation,
     facultyList,
     showToast,
     loading
@@ -75,6 +76,20 @@ export const AdminProposalsPage = () => {
     try {
       await rejectProposal(propId, adminRemarks);
       if (selectedProposal && (selectedProposal.dbId === propId || selectedProposal.id === propId)) {
+        setSelectedProposal(null);
+      }
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  const handleCancellationDecision = async (prop, decision) => {
+    if (!isAdmin) return;
+    const propId = prop.dbId || prop.id;
+    setActionLoadingId(propId);
+    try {
+      const res = await reviewProposalCancellation(propId, decision, adminRemarks);
+      if (res?.success && selectedProposal && (selectedProposal.dbId === propId || selectedProposal.id === propId)) {
         setSelectedProposal(null);
       }
     } finally {
@@ -129,6 +144,12 @@ export const AdminProposalsPage = () => {
     }
     if (filterStatus === 'Rejected') {
       return normStatus === 'rejected';
+    }
+    if (filterStatus === 'Cancellation Requested') {
+      return p.cancellationStatus === 'Requested';
+    }
+    if (filterStatus === 'Cancelled') {
+      return normStatus === 'cancelled';
     }
     return p.status === filterStatus;
   });
@@ -333,7 +354,7 @@ export const AdminProposalsPage = () => {
               <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-heading)', display: 'flex', alignItems: 'center', gap: 5 }}>
                 <Filter size={14} style={{ color: 'var(--slate-500)' }} /> Filter:
               </span>
-              {['All', 'Pending', 'Accepted', 'Pending Admin Review', 'Settled', 'Rejected'].map((st) => (
+              {['All', 'Pending', 'Accepted', 'Pending Admin Review', 'Settled', 'Cancellation Requested', 'Cancelled', 'Rejected'].map((st) => (
                 <button
                   key={st}
                   onClick={() => setFilterStatus(st)}
@@ -479,6 +500,9 @@ export const AdminProposalsPage = () => {
                         <td>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                             <Badge status={prop.status} />
+                            {prop.cancellationStatus === 'Requested' && (
+                              <Badge status="Cancellation Requested" />
+                            )}
                             {isRejected && prop.rejectedAt && (
                               <span style={{ fontSize: 10, color: 'var(--danger-text)', display: 'inline-flex', alignItems: 'center', gap: 2 }} title={`Rejected on ${new Date(prop.rejectedAt).toLocaleString('en-IN')}. Automatically purged after 24h.`}>
                                 <Clock size={10} /> 24h retention
@@ -547,6 +571,54 @@ export const AdminProposalsPage = () => {
                                 >
                                   <XCircle size={12} />
                                   <span>Reject</span>
+                                </button>
+                              </>
+                            )}
+                            {prop.cancellationStatus === 'Requested' && isAdmin && (
+                              <>
+                                <button
+                                  onClick={() => handleCancellationDecision(prop, 'Accept')}
+                                  disabled={isRowBusy}
+                                  title="Accept cancellation request and release any reserved budget"
+                                  style={{
+                                    padding: '4px 8px',
+                                    borderRadius: 'var(--radius-sm)',
+                                    backgroundColor: 'var(--danger-bg)',
+                                    color: 'var(--danger-text)',
+                                    border: '1px solid var(--danger-border)',
+                                    fontWeight: 700,
+                                    fontSize: 11.5,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 3,
+                                    cursor: isRowBusy ? 'not-allowed' : 'pointer',
+                                    opacity: isRowBusy ? 0.6 : 1
+                                  }}
+                                >
+                                  <CheckCircle2 size={12} />
+                                  <span>Approve Cancel</span>
+                                </button>
+                                <button
+                                  onClick={() => handleCancellationDecision(prop, 'Reject')}
+                                  disabled={isRowBusy}
+                                  title="Decline cancellation request and keep proposal active"
+                                  style={{
+                                    padding: '4px 8px',
+                                    borderRadius: 'var(--radius-sm)',
+                                    backgroundColor: 'var(--bg-surface)',
+                                    color: 'var(--text-body)',
+                                    border: '1px solid var(--border)',
+                                    fontWeight: 600,
+                                    fontSize: 11.5,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 3,
+                                    cursor: isRowBusy ? 'not-allowed' : 'pointer',
+                                    opacity: isRowBusy ? 0.6 : 1
+                                  }}
+                                >
+                                  <XCircle size={12} />
+                                  <span>Keep Active</span>
                                 </button>
                               </>
                             )}
@@ -865,6 +937,66 @@ export const AdminProposalsPage = () => {
                   <div style={{ padding: 10, backgroundColor: 'var(--slate-50)', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)' }}>
                     <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Administrator Remarks:</span>
                     <p style={{ fontSize: 12.5, color: 'var(--text-body)', marginTop: 2 }}>{selectedProposal.adminRemarks}</p>
+                  </div>
+                )}
+
+                {/* Faculty Cancellation Request Review Panel */}
+                {selectedProposal.cancellationStatus === 'Requested' && (
+                  <div style={{ marginTop: 6, padding: 12, borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--warning-bg)', border: '1px solid var(--warning-border)' }}>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--warning-text)', marginBottom: 4 }}>
+                      Faculty Cancellation Request Pending Decision
+                    </div>
+                    {selectedProposal.cancellationReason && (
+                      <p style={{ fontSize: 12.5, color: 'var(--text-body)', marginBottom: 10 }}>
+                        <strong>Reason:</strong> {selectedProposal.cancellationReason}
+                      </p>
+                    )}
+                    {isAdmin && (
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                        <button
+                          onClick={() => handleCancellationDecision(selectedProposal, 'Accept')}
+                          disabled={actionLoadingId === (selectedProposal.dbId || selectedProposal.id)}
+                          style={{
+                            padding: '8px 12px',
+                            borderRadius: 'var(--radius-sm)',
+                            backgroundColor: 'var(--danger-bg)',
+                            color: 'var(--danger-text)',
+                            border: '1px solid var(--danger-border)',
+                            fontWeight: 700,
+                            fontSize: 12.5,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 6
+                          }}
+                        >
+                          <CheckCircle2 size={14} />
+                          <span>Accept Cancellation</span>
+                        </button>
+                        <button
+                          onClick={() => handleCancellationDecision(selectedProposal, 'Reject')}
+                          disabled={actionLoadingId === (selectedProposal.dbId || selectedProposal.id)}
+                          style={{
+                            padding: '8px 12px',
+                            borderRadius: 'var(--radius-sm)',
+                            backgroundColor: 'var(--bg-surface)',
+                            color: 'var(--text-heading)',
+                            border: '1px solid var(--border)',
+                            fontWeight: 700,
+                            fontSize: 12.5,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 6
+                          }}
+                        >
+                          <XCircle size={14} />
+                          <span>Decline &amp; Keep Active</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
 

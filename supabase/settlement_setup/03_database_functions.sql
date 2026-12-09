@@ -481,9 +481,9 @@ BEGIN
     WHERE sd.settlement_id = p_settlement_id
       AND (
           sd.storage_bucket <> 'settlement-evidence'
-          OR COALESCE(array_length(storage.foldername(sd.storage_path), 1), 0) < 2
-          OR (storage.foldername(sd.storage_path))[1] <> v_settlement.faculty_id::text
-          OR (storage.foldername(sd.storage_path))[2] <> p_settlement_id::text
+          OR COALESCE(array_length(storage.foldername(sd.storage_path), 1), 0) < 1
+          OR sd.storage_path ~ '(^|/)\.\.(/|$)'
+          OR sd.uploaded_by <> v_settlement.faculty_id
       );
 
     IF v_invalid_path_count > 0 THEN

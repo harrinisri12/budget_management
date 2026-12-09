@@ -442,7 +442,7 @@ export const NewProposalPage = () => {
     }
 
     const isImpresed = activeSchema.type === 'impresed';
-    const isRecurringFlow = isRecurringOrNonRecurringCategory(selectedCategoryName, activeSchema.type);
+    const isRecurringFlow = isRecurringOrNonRecurringCategory(selectedCategoryName, activeSchema.type, selectedSubCategoryName);
     const hideStandardProgrammeHeader = isImpresed || isRecurringFlow;
 
     if (!hideStandardProgrammeHeader && !title.trim()) {
@@ -467,12 +467,12 @@ export const NewProposalPage = () => {
 
     const trimmedLetterId = (letterId || '').trim();
     if (!trimmedLetterId) {
-      setSubmissionError('Sanction / Permission Letter ID is mandatory and cannot be empty or whitespace only.');
+      setSubmissionError('Approval Form / Letter ID is mandatory and cannot be empty or whitespace only.');
       return;
     }
 
     if (!letterFile || !letterFile.name) {
-      setSubmissionError('Approval / Sanction Letter (PDF Document) is mandatory. Please upload a valid PDF document.');
+      setSubmissionError('Approval Form / Letter (PDF Document) is mandatory. Please upload a valid PDF document.');
       return;
     }
 
@@ -641,11 +641,11 @@ export const NewProposalPage = () => {
   const handleContinueStep2 = () => {
     const trimmedId = (letterId || '').trim();
     if (!trimmedId) {
-      setSubmissionError('Sanction / Permission Letter ID is required and cannot be empty or whitespace only.');
+      setSubmissionError('Approval Form / Letter ID is required and cannot be empty or whitespace only.');
       return;
     }
     if (!letterFile || !letterFile.name) {
-      setSubmissionError('Approval / Sanction Letter (PDF Document) is mandatory. Please upload a valid PDF document.');
+      setSubmissionError('Approval Form / Letter (PDF Document) is mandatory. Please upload a valid PDF document.');
       return;
     }
     setSubmissionError('');

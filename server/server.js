@@ -12,6 +12,7 @@ import budgetsRoutes from './routes/budgets.js';
 import categoriesRoutes from './routes/categories.js';
 import transactionsRoutes from './routes/transactions.js';
 import academicYearsRoutes from './routes/academicYears.js';
+import notificationsRoutes from './routes/notifications.js';
 import { supabaseAdmin } from './supabaseClient.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -63,6 +64,7 @@ app.use('/api/dashboard', (req, res, next) => {
 });
 app.use('/api/academic-years', academicYearsRoutes);
 app.use('/api/transactions', transactionsRoutes);
+app.use('/api/notifications', notificationsRoutes);
 
 // Global 404 handler for unmatched API routes
 app.use((req, res) => {

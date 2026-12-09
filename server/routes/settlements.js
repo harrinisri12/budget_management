@@ -23,18 +23,53 @@ const ALLOWED_MIME_TYPES = new Set([
   'text/plain' // Allowed only when paired with .csv extension
 ]);
 
-function sanitizeFilename(rawName) {
-  const base = String(rawName || 'evidence')
-    .replace(/[/\\]/g, '_')
-    .replace(/[^a-zA-Z0-9._-]/g, '_')
-    .replace(/_+/g, '_')
+function sanitizeFolderSegment(rawCategory) {
+  const cleaned = String(rawCategory || '')
+    .replace(/[/\\]+/g, '-')
+    .replace(/[^a-zA-Z0-9 ._-]/g, '_')
+    .replace(/\s+/g, ' ')
+    .replace(/^\.+|\.+$/g, '')
+    .trim()
+    .slice(0, 80);
+  return cleaned || 'Other';
+}
+
+function sanitizeReferenceId(rawRef, fallbackId) {
+  const source = String(rawRef || fallbackId || 'REF').trim();
+  const cleaned = source
+    .replace(/[/\\]+/g, '-')
+    .replace(/[^a-zA-Z0-9 ._-]/g, '_')
+    .replace(/-+/g, '-')
+    .replace(/^\.+|\.+$/g, '')
+    .trim()
     .slice(0, 120);
-  return base || 'evidence.pdf';
+  return cleaned || 'REF';
 }
 
 function getFileExtension(filename) {
   const parts = String(filename || '').toLowerCase().split('.');
   return parts.length > 1 ? parts.pop() : '';
+}
+
+async function listExistingFolderFiles(categoryFolder, refStem) {
+  try {
+    const { data, error } = await supabaseAdmin.storage
+      .from(STORAGE_BUCKET)
+      .list(categoryFolder, { limit: 1000, search: refStem });
+    if (error || !Array.isArray(data)) {
+      return new Set();
+    }
+    return new Set(data.map((item) => item?.name).filter(Boolean));
+  } catch {
+    return new Set();
+  }
+}
+
+function buildEvidenceFilename(refStem, ext, suffixIndex) {
+  const safeExt = ext ? `.${ext}` : '';
+  return suffixIndex === 0
+    ? `${refStem}${safeExt}`
+    : `${refStem} (${suffixIndex})${safeExt}`;
 }
 
 function normalizeMimeType(mimeType, ext) {
@@ -119,7 +154,7 @@ function parseAndValidateDocuments(rawFiles) {
 
     parsedFiles.push({
       originalFilename: originalName,
-      safeFilename: sanitizeFilename(originalName),
+      ext,
       mimeType: normalizedMime,
       fileSize: buffer.length,
       buffer
@@ -188,6 +223,7 @@ function formatSettlementRecord(s, { approvedTxnProposalIds = new Set(), categor
     documents: docs.map((d) => ({
       id: d.id,
       settlementId: d.settlement_id,
+      storagePath: d.storage_path || null,
       originalFilename: d.original_filename,
       mimeType: d.mime_type,
       fileSize: Number(d.file_size || 0),
@@ -304,7 +340,7 @@ router.get('/my', authenticateUser, requireFaculty, async (req, res) => {
         budget_categories:category_id(id, name, allocated_amount, spent_amount),
         faculty_profile:faculty_id(id, name, email, employee_id),
         reviewer_profile:reviewed_by(id, name, email),
-        settlement_documents(id, settlement_id, original_filename, mime_type, file_size, uploaded_at, uploaded_by)
+        settlement_documents(id, settlement_id, storage_path, original_filename, mime_type, file_size, uploaded_at, uploaded_by)
       `)
       .eq('faculty_id', req.profile.id)
       .order('created_at', { ascending: false });
@@ -356,7 +392,7 @@ router.post('/', authenticateUser, requireFaculty, async (req, res) => {
     // Authoritative lookup from database (never trust client-supplied amounts/categories/owners)
     const { data: prop, error: propErr } = await db
       .from('proposals')
-      .select('id, proposal_number, title, faculty_id, academic_year_id, category_id, amount, status, settlement_status')
+      .select('id, proposal_number, title, faculty_id, academic_year_id, category_id, category, amount, status, settlement_status, budget_categories:category_id(id, name)')
       .eq(isUuid ? 'id' : 'proposal_number', proposalId)
       .maybeSingle();
 
@@ -421,22 +457,54 @@ router.post('/', authenticateUser, requireFaculty, async (req, res) => {
 
     createdSettlementId = insertedSettlement.id;
 
-    // 2. Upload evidence files to private Storage bucket under {faculty_uid}/{settlement_id}/{filename}
+    // 2. Upload evidence files to private Storage bucket under {Category}/{Reference_ID}[ (n)].{ext}
+    const categoryFolder = sanitizeFolderSegment(prop.budget_categories?.name || prop.category || 'Other');
+    const refStem = sanitizeReferenceId(prop.proposal_number, prop.id);
+    const existingNames = await listExistingFolderFiles(categoryFolder, refStem);
+    const reservedNames = new Set(existingNames);
+
     const metadataPayloads = [];
+    let suffixIndex = 0;
     for (let idx = 0; idx < fileValidation.files.length; idx++) {
       const f = fileValidation.files[idx];
-      const uniquePrefix = `${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 8)}`;
-      const storagePath = `${req.profile.id}/${createdSettlementId}/${uniquePrefix}_${f.safeFilename}`;
+      let storagePath = null;
+      let lastUploadErr = null;
 
-      const { error: uploadErr } = await db.storage
-        .from(STORAGE_BUCKET)
-        .upload(storagePath, f.buffer, {
-          contentType: f.mimeType,
-          upsert: false
-        });
+      for (let attempt = 0; attempt < 25; attempt++) {
+        let candidateName = buildEvidenceFilename(refStem, f.ext, suffixIndex);
+        while (reservedNames.has(candidateName)) {
+          suffixIndex += 1;
+          candidateName = buildEvidenceFilename(refStem, f.ext, suffixIndex);
+        }
 
-      if (uploadErr) {
+        const candidatePath = `${categoryFolder}/${candidateName}`;
+        const { error: uploadErr } = await db.storage
+          .from(STORAGE_BUCKET)
+          .upload(candidatePath, f.buffer, {
+            contentType: f.mimeType,
+            upsert: false
+          });
+
+        if (!uploadErr) {
+          reservedNames.add(candidateName);
+          storagePath = candidatePath;
+          suffixIndex += 1;
+          break;
+        }
+
+        const errMsg = String(uploadErr.message || '').toLowerCase();
+        if (errMsg.includes('already exists') || errMsg.includes('duplicate')) {
+          reservedNames.add(candidateName);
+          suffixIndex += 1;
+          lastUploadErr = uploadErr;
+          continue;
+        }
+
         throw new Error(`Evidence upload failed for "${f.originalFilename}": ${uploadErr.message}`);
+      }
+
+      if (!storagePath) {
+        throw new Error(`Evidence upload failed for "${f.originalFilename}": ${lastUploadErr?.message || 'Unable to allocate unique filename.'}`);
       }
 
       uploadedPaths.push(storagePath);
@@ -518,7 +586,7 @@ router.get('/', authenticateUser, requireAdmin, async (req, res) => {
         budget_categories:category_id(id, name, allocated_amount, spent_amount),
         faculty_profile:faculty_id(id, name, email, employee_id),
         reviewer_profile:reviewed_by(id, name, email),
-        settlement_documents(id, settlement_id, original_filename, mime_type, file_size, uploaded_at, uploaded_by)
+        settlement_documents(id, settlement_id, storage_path, original_filename, mime_type, file_size, uploaded_at, uploaded_by)
       `)
       .eq('is_active', true)
       .order('submitted_at', { ascending: false, nullsFirst: false });
@@ -628,7 +696,7 @@ router.get('/:id', authenticateUser, async (req, res) => {
         budget_categories:category_id(id, name, allocated_amount, spent_amount),
         faculty_profile:faculty_id(id, name, email, employee_id),
         reviewer_profile:reviewed_by(id, name, email),
-        settlement_documents(id, settlement_id, original_filename, mime_type, file_size, uploaded_at, uploaded_by)
+        settlement_documents(id, settlement_id, storage_path, original_filename, mime_type, file_size, uploaded_at, uploaded_by)
       `)
       .eq('id', id)
       .maybeSingle();

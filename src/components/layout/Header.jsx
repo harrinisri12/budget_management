@@ -7,7 +7,12 @@ import { LegalModal } from '../common/LegalModal';
 
 export const Header = ({ pageTitle = 'Dashboard', onMenuToggle }) => {
   const { user, logout, isFaculty } = useAuth();
-  const { proposals } = useBudget();
+  const {
+    proposals,
+    notifications: dbNotifications = [],
+    markNotificationRead,
+    markAllNotificationsRead
+  } = useBudget();
   const navigate = useNavigate();
   const [showNotifications, setShowNotifications] = useState(false);
   const [showUserDropdown, setShowUserDropdown] = useState(false);
@@ -37,8 +42,8 @@ export const Header = ({ pageTitle = 'Dashboard', onMenuToggle }) => {
     };
   }, []);
 
-  // Real database-driven notifications from recent proposals
-  const notifications = (proposals || []).slice(0, 5).map((p) => {
+  // Combine real database notifications (e.g., cancellation requests/decisions) with recent proposal updates
+  const proposalNotifications = (proposals || []).slice(0, 5).map((p) => {
     let title = p.title || 'Proposal Update';
     let text = `${p.category || 'General'} • Requested: ₹${Number(p.amount || 0).toLocaleString('en-IN')}`;
     let time = p.proposalDate || p.date ? new Date(p.proposalDate || p.date).toLocaleDateString() : 'Recent';
@@ -47,7 +52,13 @@ export const Header = ({ pageTitle = 'Dashboard', onMenuToggle }) => {
     const ssLower = (p.settlementStatus || '').toLowerCase();
     const isSettled = sLower === 'settled' || ssLower === 'settled';
 
-    if (isSettled) {
+    if (sLower === 'cancelled') {
+      title = `Cancelled: ${p.title}`;
+      text = `Proposal cancellation approved by Admin.`;
+    } else if (p.cancellationStatus === 'Requested') {
+      title = `Cancellation Pending: ${p.title}`;
+      text = `Awaiting Admin decision on cancellation request.`;
+    } else if (isSettled) {
       title = `Settled: ${p.title}`;
       text = `Finalized settlement ₹${Number(p.settlementAmount ?? p.amount ?? 0).toLocaleString('en-IN')} for ${p.category || 'department'}.`;
     } else if (sLower === 'accepted' || sLower === 'approved') {
@@ -62,13 +73,28 @@ export const Header = ({ pageTitle = 'Dashboard', onMenuToggle }) => {
     }
 
     return {
-      id: p.dbId || p.id || p.proposalNumber,
+      id: `prop-${p.dbId || p.id || p.proposalNumber}`,
       title,
       time,
       text,
-      status: p.status
+      status: p.status,
+      isDbNotification: false,
+      isRead: true
     };
   });
+
+  const formattedDbNotifications = (dbNotifications || []).map((n) => ({
+    id: n.id,
+    title: n.title,
+    time: n.createdAt ? new Date(n.createdAt).toLocaleDateString() : 'New',
+    text: n.message,
+    isDbNotification: true,
+    isRead: Boolean(n.isRead),
+    proposalId: n.proposalId
+  }));
+
+  const notifications = [...formattedDbNotifications, ...proposalNotifications].slice(0, 10);
+  const unreadCount = formattedDbNotifications.filter((n) => !n.isRead).length;
 
   const userInitial = user?.name ? user.name.charAt(0).toUpperCase() : (isFaculty ? 'F' : 'A');
   const userName = user?.name || (isFaculty ? 'Faculty Member' : 'Admin User');
@@ -190,9 +216,27 @@ export const Header = ({ pageTitle = 'Dashboard', onMenuToggle }) => {
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, paddingBottom: 8, borderBottom: '1px solid var(--border)' }}>
                   <h4 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-heading)' }}>Department Notifications</h4>
-                  <span style={{ fontSize: 11, color: 'var(--primary)', fontWeight: 600, backgroundColor: 'var(--primary-subtle)', padding: '2px 6px', borderRadius: 4 }}>
-                    {notifications.length} {notifications.length === 1 ? 'Update' : 'Updates'}
-                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    {unreadCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => markAllNotificationsRead && markAllNotificationsRead()}
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 600,
+                          color: 'var(--primary)',
+                          background: 'transparent',
+                          border: 'none',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        Mark all read
+                      </button>
+                    )}
+                    <span style={{ fontSize: 11, color: 'var(--primary)', fontWeight: 600, backgroundColor: 'var(--primary-subtle)', padding: '2px 6px', borderRadius: 4 }}>
+                      {unreadCount > 0 ? `${unreadCount} Unread` : `${notifications.length} ${notifications.length === 1 ? 'Update' : 'Updates'}`}
+                    </span>
+                  </div>
                 </div>
                 {notifications.length === 0 ? (
                   <div style={{ textAlign: 'center', padding: '16px 8px', color: 'var(--text-muted)', fontSize: 12.5 }}>
@@ -201,7 +245,25 @@ export const Header = ({ pageTitle = 'Dashboard', onMenuToggle }) => {
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 260, overflowY: 'auto' }}>
                     {notifications.map(n => (
-                      <div key={n.id} style={{ padding: '8px 10px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--bg-page)', border: '1px solid var(--border-subtle)' }}>
+                      <div
+                        key={n.id}
+                        onClick={() => {
+                          if (n.isDbNotification && !n.isRead && markNotificationRead) {
+                            markNotificationRead(n.id);
+                          }
+                          if (n.isDbNotification) {
+                            setShowNotifications(false);
+                            navigate(isFaculty ? '/faculty/proposals' : '/proposals');
+                          }
+                        }}
+                        style={{
+                          padding: '8px 10px',
+                          borderRadius: 'var(--radius-sm)',
+                          backgroundColor: n.isDbNotification && !n.isRead ? 'var(--warning-bg)' : 'var(--bg-page)',
+                          border: n.isDbNotification && !n.isRead ? '1px solid var(--warning-border)' : '1px solid var(--border-subtle)',
+                          cursor: n.isDbNotification ? 'pointer' : 'default'
+                        }}
+                      >
                         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 600 }}>
                           <span style={{ color: 'var(--text-heading)' }}>{n.title}</span>
                           <span style={{ color: 'var(--text-subtle)', fontSize: 11 }}>{n.time}</span>

@@ -38,6 +38,7 @@ export const BudgetProvider = ({ children }) => {
   const [dataLoading, setDataLoading] = useState(true);
   const loading = authLoading || (isAuthenticated ? dataLoading : false);
   const [toast, setToast] = useState(null);
+  const [notifications, setNotifications] = useState([]);
 
   const showToast = useCallback((message, type = 'success') => {
     setToast({ message, type, id: Date.now() });
@@ -369,7 +370,15 @@ export const BudgetProvider = ({ children }) => {
         settledAt: p.settled_at || null,
         reservationStatus: p.reservation_status || null,
         reservationReconciledAt: p.reservation_reconciled_at || null,
-        reservationReconciliationNote: p.reservation_reconciliation_note || ''
+        reservationReconciliationNote: p.reservation_reconciliation_note || '',
+        cancellationStatus: p.cancellation_status || 'None',
+        cancellationReason: p.cancellation_reason || '',
+        cancellationRequestedAt: p.cancellation_requested_at || null,
+        cancellationRequestedBy: p.cancellation_requested_by || null,
+        cancellationReviewedBy: p.cancellation_reviewed_by || null,
+        cancellationReviewedAt: p.cancellation_reviewed_at || null,
+        cancellationAdminRemarks: p.cancellation_admin_remarks || '',
+        cancelledAt: p.cancelled_at || null
       }));
 
       setProposals(formatted);
@@ -379,6 +388,80 @@ export const BudgetProvider = ({ children }) => {
       return [];
     }
   }, [userId, userRole]);
+
+  // 3b. Fetch Notifications from Database / API
+  const refreshNotifications = useCallback(async () => {
+    try {
+      try {
+        const res = await api.get('/api/notifications');
+        if (res?.success && Array.isArray(res.notifications)) {
+          setNotifications(res.notifications);
+          return res.notifications;
+        }
+      } catch (apiErr) {
+        console.warn('API fetch notifications notice, trying direct Supabase query:', apiErr.message);
+      }
+
+      if (!userId) return [];
+      let query = supabase
+        .from('notifications')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(25);
+
+      if (userRole === 'admin') {
+        query = query.or(`recipient_id.eq.${userId},recipient_role.eq.admin`);
+      } else {
+        query = query.eq('recipient_id', userId);
+      }
+
+      const { data, error } = await query;
+      if (error) return [];
+      const formatted = (data || []).map((n) => ({
+        id: n.id,
+        recipientId: n.recipient_id,
+        recipientRole: n.recipient_role,
+        type: n.type,
+        title: n.title,
+        message: n.message,
+        proposalId: n.proposal_id,
+        actorId: n.actor_id,
+        isRead: Boolean(n.is_read),
+        readAt: n.read_at,
+        createdAt: n.created_at
+      }));
+      setNotifications(formatted);
+      return formatted;
+    } catch {
+      return [];
+    }
+  }, [userId, userRole]);
+
+  const markNotificationRead = useCallback(async (notificationId) => {
+    if (!notificationId) return;
+    setNotifications((prev) => prev.map((n) => (n.id === notificationId ? { ...n, isRead: true } : n)));
+    try {
+      await api.patch(`/api/notifications/${encodeURIComponent(notificationId)}/read`, {});
+    } catch {
+      try {
+        await supabase
+          .from('notifications')
+          .update({ is_read: true, read_at: new Date().toISOString() })
+          .eq('id', notificationId);
+      } catch {
+        // ignore
+      }
+    }
+  }, []);
+
+  const markAllNotificationsRead = useCallback(async () => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    try {
+      await api.patch('/api/notifications/read-all', {});
+    } catch {
+      // ignore
+    }
+  }, []);
 
   // 4. Fetch Transactions from Database / API
   const refreshTransactions = useCallback(async () => {
@@ -540,6 +623,7 @@ export const BudgetProvider = ({ children }) => {
           refreshTransactions(),
           refreshBudget(),
           refreshSettlements(),
+          refreshNotifications(),
           fetchActiveAcademicYearConfig()
         ]);
       } catch (err) {
@@ -565,6 +649,7 @@ export const BudgetProvider = ({ children }) => {
     refreshTransactions,
     refreshBudget,
     refreshSettlements,
+    refreshNotifications,
     fetchActiveAcademicYearConfig
   ]);
 
@@ -1069,6 +1154,7 @@ export const BudgetProvider = ({ children }) => {
         showToast(res.message || 'Proposal rejected. Scheduled for automatic deletion after 24 hours.', 'info');
         await refreshProposals();
         await refreshBudget();
+        await refreshNotifications();
         return { success: true, proposal: res.proposal };
       }
       const errMsg = res?.error || 'Failed to reject proposal.';
@@ -1077,6 +1163,97 @@ export const BudgetProvider = ({ children }) => {
     } catch (err) {
       console.error('Error rejecting proposal:', err);
       showToast(err.message || 'Error rejecting proposal.', 'error');
+      return { success: false, error: err.message };
+    }
+  };
+
+  // Faculty: Request Proposal Cancellation (notifies Admin for approval)
+  const requestProposalCancellation = async (id, reason = '') => {
+    try {
+      let targetUuid = id;
+      if (typeof id === 'object' && id !== null) {
+        targetUuid = id.dbId || id.id || id.proposalId || id.proposalNumber;
+      } else if (typeof id === 'string') {
+        const found = proposals.find(p => p.dbId === id || p.id === id || p.proposalId === id || p.proposalNumber === id);
+        if (found) targetUuid = found.dbId || found.id || found.proposalNumber;
+      }
+
+      if (!targetUuid) {
+        return { success: false, error: 'Valid proposal ID is required.' };
+      }
+
+      let res = null;
+      try {
+        res = await api.post(`/api/proposals/${encodeURIComponent(targetUuid)}/cancel-request`, { reason });
+      } catch (apiErr) {
+        const isNotFound = apiErr?.status === 404 || apiErr?.message?.toLowerCase().includes('not found');
+        if (!isNotFound) throw apiErr;
+
+        const { data: rpcRes, error: rpcErr } = await supabase.rpc('request_proposal_cancellation', {
+          p_proposal_id: targetUuid,
+          p_reason: reason || null
+        });
+        if (rpcErr) throw rpcErr;
+        res = { success: true, result: rpcRes, message: 'Cancellation request sent to Admin for review.' };
+      }
+
+      if (res?.success) {
+        showToast(res.message || 'Cancellation request sent to Admin for review.', 'info');
+        await Promise.all([refreshProposals(), refreshNotifications()]);
+        return { success: true, proposal: res.proposal || null };
+      }
+      return { success: false, error: res?.error || 'Failed to request cancellation.' };
+    } catch (err) {
+      console.error('Error requesting proposal cancellation:', err);
+      showToast(err.message || 'Failed to request cancellation.', 'error');
+      return { success: false, error: err.message };
+    }
+  };
+
+  // Admin: Accept or Decline a Faculty Cancellation Request
+  const reviewProposalCancellation = async (id, decision, remarks = '') => {
+    try {
+      let targetUuid = id;
+      if (typeof id === 'object' && id !== null) {
+        targetUuid = id.dbId || id.id || id.proposalId || id.proposalNumber;
+      } else if (typeof id === 'string') {
+        const found = proposals.find(p => p.dbId === id || p.id === id || p.proposalId === id || p.proposalNumber === id);
+        if (found) targetUuid = found.dbId || found.id || found.proposalNumber;
+      }
+
+      if (!targetUuid) {
+        return { success: false, error: 'Valid proposal ID is required.' };
+      }
+
+      let res = null;
+      try {
+        res = await api.post(`/api/proposals/${encodeURIComponent(targetUuid)}/cancel-review`, { decision, remarks });
+      } catch (apiErr) {
+        const isNotFound = apiErr?.status === 404 || apiErr?.message?.toLowerCase().includes('not found');
+        if (!isNotFound) throw apiErr;
+
+        const { data: rpcRes, error: rpcErr } = await supabase.rpc('review_proposal_cancellation', {
+          p_proposal_id: targetUuid,
+          p_decision: decision,
+          p_admin_remarks: remarks || null
+        });
+        if (rpcErr) throw rpcErr;
+        res = { success: true, result: rpcRes };
+      }
+
+      if (res?.success) {
+        const accepted = String(decision).toLowerCase().startsWith('accept');
+        showToast(
+          res.message || (accepted ? 'Proposal cancellation accepted.' : 'Proposal cancellation declined.'),
+          accepted ? 'info' : 'success'
+        );
+        await Promise.all([refreshProposals(), refreshBudget(), refreshTransactions(), refreshNotifications()]);
+        return { success: true, proposal: res.proposal || null };
+      }
+      return { success: false, error: res?.error || 'Failed to review cancellation.' };
+    } catch (err) {
+      console.error('Error reviewing proposal cancellation:', err);
+      showToast(err.message || 'Failed to review cancellation.', 'error');
       return { success: false, error: err.message };
     }
   };
@@ -1365,6 +1542,12 @@ export const BudgetProvider = ({ children }) => {
         updateProposalStatus,
         acceptProposal,
         rejectProposal,
+        requestProposalCancellation,
+        reviewProposalCancellation,
+        notifications,
+        refreshNotifications,
+        markNotificationRead,
+        markAllNotificationsRead,
         submitSettlement,
         acceptSettlement,
         getSettlementDocumentUrl,

@@ -15,7 +15,8 @@ import {
   FileCheck,
   Eye,
   Trash2,
-  Calendar
+  Calendar,
+  Plus
 } from 'lucide-react';
 import { Button } from '../common/Button';
 import {
@@ -73,9 +74,53 @@ export const Step2ProposalDetailsAndBudget = ({
 
   const isHackathon = Boolean(schema?.isHackathon || schema?.type === 'hackathon');
   const isImpresed = schema?.type === 'impresed';
-  const isRecurringFlow = isRecurringOrNonRecurringCategory(categoryName, schema?.type);
+  const isEquipment = schema?.type === 'equipment';
+  const isRecurringFlow = isRecurringOrNonRecurringCategory(categoryName, schema?.type, subCategoryName);
   const hideStandardProgrammeHeader = isImpresed || isRecurringFlow;
   const requiresMultiDay = Boolean(schema?.requiresMultiDay);
+
+  // Equipment product line items (per unit price, no. of units, total price)
+  const equipmentProducts = useMemo(() => {
+    if (!isEquipment) return [];
+    if (Array.isArray(eventData.equipmentProducts) && eventData.equipmentProducts.length > 0) {
+      return eventData.equipmentProducts;
+    }
+    return [{ id: 'prod-1', productName: '', unitPrice: '', units: '', totalPrice: 0 }];
+  }, [isEquipment, eventData.equipmentProducts]);
+
+  const syncEquipmentProducts = (updatedRows) => {
+    onEventDataChange('equipmentProducts', updatedRows);
+    const grandTotal = updatedRows.reduce((sum, item) => sum + Number(item.totalPrice || 0), 0);
+    onProposedAmountChange(grandTotal > 0 ? String(Number(grandTotal.toFixed(2))) : '');
+  };
+
+  const handleEquipmentProductChange = (index, field, value) => {
+    if ((field === 'unitPrice' || field === 'units') && String(value).startsWith('-')) return;
+    const next = equipmentProducts.map((row, idx) => {
+      if (idx !== index) return row;
+      const updated = { ...row, [field]: value };
+      const uPrice = Number(updated.unitPrice);
+      const uCount = Number(updated.units);
+      updated.totalPrice =
+        !isNaN(uPrice) && uPrice > 0 && !isNaN(uCount) && uCount > 0
+          ? Number((uPrice * uCount).toFixed(2))
+          : 0;
+      return updated;
+    });
+    syncEquipmentProducts(next);
+  };
+
+  const handleAddEquipmentProduct = () => {
+    syncEquipmentProducts([
+      ...equipmentProducts,
+      { id: `prod-${Date.now()}`, productName: '', unitPrice: '', units: '', totalPrice: 0 }
+    ]);
+  };
+
+  const handleRemoveEquipmentProduct = (index) => {
+    if (equipmentProducts.length <= 1) return;
+    syncEquipmentProducts(equipmentProducts.filter((_, idx) => idx !== index));
+  };
 
   // Active audience selection
   const currentAudience = selectedAudience || (Array.isArray(selectedAudiences) && selectedAudiences.length > 0 ? selectedAudiences[0] : '');
@@ -215,6 +260,25 @@ export const Step2ProposalDetailsAndBudget = ({
       }
     }
 
+    // Equipment product rows (per unit price, no. of units, total price)
+    if (isEquipment) {
+      if (equipmentProducts.length === 0) {
+        errors.push('At least one equipment product item is required.');
+      } else {
+        equipmentProducts.forEach((prod, idx) => {
+          if (!String(prod.productName || '').trim()) {
+            errors.push(`Product #${idx + 1}: Product Name is required.`);
+          }
+          if (!(Number(prod.unitPrice) > 0)) {
+            errors.push(`Product #${idx + 1}: Per Unit Price must be greater than ₹0.`);
+          }
+          if (!(Number(prod.units) > 0)) {
+            errors.push(`Product #${idx + 1}: No. of Units must be at least 1.`);
+          }
+        });
+      }
+    }
+
     // 2. Budget & Funding Details
     if (!proposedAmount || !isAmountValid) {
       errors.push('Proposed budget amount greater than ₹0 is required.');
@@ -222,12 +286,12 @@ export const Step2ProposalDetailsAndBudget = ({
       errors.push('Proposed amount exceeds permitted remaining quota.');
     }
 
-    // 3. Sanction Letter & Document Details
+    // 3. Approval Form / Letter & Document Details
     if (!isLetterIdValid) {
-      errors.push('Sanction / Permission Letter ID is required.');
+      errors.push('Approval Form / Letter ID is required.');
     }
     if (!isLetterFileValid) {
-      errors.push('Sanction Letter (PDF Document) is required.');
+      errors.push('Approval Form / Letter (PDF Document) is required.');
     }
 
     return errors;
@@ -244,6 +308,8 @@ export const Step2ProposalDetailsAndBudget = ({
     isHackathon,
     hackathonDurationHours,
     hackathonDuration,
+    isEquipment,
+    equipmentProducts,
     proposedAmount,
     isAmountValid,
     isOverBudget,
@@ -605,6 +671,7 @@ export const Step2ProposalDetailsAndBudget = ({
                         type={field.type || 'text'}
                         value={val}
                         min={field.min}
+                        step={field.step || (field.type === 'number' ? 'any' : undefined)}
                         onChange={(e) => onEventDataChange(field.key, e.target.value)}
                         placeholder={field.placeholder}
                         required
@@ -698,6 +765,135 @@ export const Step2ProposalDetailsAndBudget = ({
               border: '1px solid var(--border)'
             }}
           >
+            {/* Equipment Product Breakdown (Per Unit Price, No. of Units, Total Price) */}
+            {isEquipment && (
+              <div style={{ marginBottom: 12, paddingBottom: 10, borderBottom: '1px solid var(--border)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                  <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-heading)' }}>
+                    Equipment Products &amp; Unit Pricing <span style={{ color: 'var(--danger)' }}>*</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleAddEquipmentProduct}
+                    className="cbm-btn cbm-btn-outline cbm-btn-sm"
+                    style={{ height: 26, fontSize: 11.5, padding: '0 10px', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                  >
+                    <Plus size={12} /> Add Product
+                  </button>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {equipmentProducts.map((prod, idx) => (
+                    <div
+                      key={prod.id || idx}
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'minmax(160px, 2fr) minmax(110px, 1fr) minmax(90px, 0.8fr) minmax(110px, 1fr) auto',
+                        gap: 8,
+                        alignItems: 'end',
+                        padding: '8px 10px',
+                        borderRadius: 'var(--radius-sm)',
+                        backgroundColor: '#FFFFFF',
+                        border: '1px solid var(--border)'
+                      }}
+                    >
+                      <div>
+                        <label className="cbm-label" style={{ fontSize: 11, marginBottom: 2 }}>
+                          Product #{idx + 1} Name <span style={{ color: 'var(--danger)' }}>*</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={prod.productName || ''}
+                          onChange={(e) => handleEquipmentProductChange(idx, 'productName', e.target.value)}
+                          placeholder="e.g. Desktop PC / Monitor / Switch"
+                          className="cbm-input"
+                          style={{ height: 30, fontSize: 12 }}
+                          required
+                        />
+                      </div>
+
+                      <div>
+                        <label className="cbm-label" style={{ fontSize: 11, marginBottom: 2 }}>
+                          Per Unit Price (₹) <span style={{ color: 'var(--danger)' }}>*</span>
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          step="any"
+                          value={prod.unitPrice || ''}
+                          onChange={(e) => handleEquipmentProductChange(idx, 'unitPrice', e.target.value)}
+                          placeholder="e.g. 45000"
+                          className="cbm-input"
+                          style={{ height: 30, fontSize: 12 }}
+                          required
+                        />
+                      </div>
+
+                      <div>
+                        <label className="cbm-label" style={{ fontSize: 11, marginBottom: 2 }}>
+                          No. of Units <span style={{ color: 'var(--danger)' }}>*</span>
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          step="1"
+                          value={prod.units || ''}
+                          onChange={(e) => handleEquipmentProductChange(idx, 'units', e.target.value)}
+                          placeholder="e.g. 5"
+                          className="cbm-input"
+                          style={{ height: 30, fontSize: 12 }}
+                          required
+                        />
+                      </div>
+
+                      <div>
+                        <label className="cbm-label" style={{ fontSize: 11, marginBottom: 2 }}>
+                          Total Price (₹)
+                        </label>
+                        <div
+                          style={{
+                            height: 30,
+                            padding: '0 8px',
+                            borderRadius: 'var(--radius-sm)',
+                            backgroundColor: 'var(--bg-page)',
+                            border: '1px solid var(--border)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            fontWeight: 700,
+                            fontSize: 12,
+                            color: 'var(--primary)'
+                          }}
+                        >
+                          ₹{Number(prod.totalPrice || 0).toLocaleString('en-IN')}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveEquipmentProduct(idx)}
+                        disabled={equipmentProducts.length <= 1}
+                        title="Remove product"
+                        style={{
+                          height: 30,
+                          width: 30,
+                          borderRadius: 'var(--radius-sm)',
+                          border: '1px solid var(--border)',
+                          backgroundColor: '#FFFFFF',
+                          color: equipmentProducts.length <= 1 ? 'var(--slate-300)' : 'var(--danger)',
+                          cursor: equipmentProducts.length <= 1 ? 'not-allowed' : 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center'
+                        }}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '8px 12px' }}>
               {/* Funding Source Head */}
               <div className="cbm-input-group" style={{ marginBottom: 0 }}>
@@ -740,18 +936,21 @@ export const Step2ProposalDetailsAndBudget = ({
                   min="1"
                   step="any"
                   value={proposedAmount}
+                  readOnly={isEquipment}
                   onChange={(e) => {
+                    if (isEquipment) return;
                     const val = e.target.value;
                     if (val.startsWith('-')) return;
                     onProposedAmountChange(val);
                   }}
-                  placeholder="e.g. 15000"
+                  placeholder={isEquipment ? 'Auto-summed from products' : 'e.g. 15000'}
                   required
                   className="cbm-input"
                   style={{
                     height: 32,
                     fontSize: 13,
                     fontWeight: 700,
+                    backgroundColor: isEquipment ? 'var(--bg-page)' : undefined,
                     color: isOverBudget ? 'var(--danger-text)' : 'var(--primary)',
                     borderColor: isOverBudget ? 'var(--danger)' : undefined
                   }}
@@ -829,13 +1028,13 @@ export const Step2ProposalDetailsAndBudget = ({
         </div>
 
         {/* ========================================================================= */}
-        {/* SECTION 3: SANCTION LETTER & DOCUMENT ATTACHMENT                          */}
+        {/* SECTION 3: APPROVAL FORM / LETTER & DOCUMENT ATTACHMENT                   */}
         {/* ========================================================================= */}
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
             <FileText size={14} color="var(--primary)" />
             <h3 style={{ margin: 0, fontSize: 13, fontWeight: 700, color: 'var(--text-heading)' }}>
-              3. Sanction Letter &amp; Approval Document
+              3. Approval Form / Letter
             </h3>
           </div>
 
@@ -852,7 +1051,7 @@ export const Step2ProposalDetailsAndBudget = ({
               <div className="cbm-input-group" style={{ marginBottom: 0 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <label htmlFor="letter-id-input" className="cbm-label" style={{ fontSize: 11.5, marginBottom: 2 }}>
-                    Sanction / Permission Letter ID <span style={{ color: 'var(--danger)' }}>*</span>
+                    Approval Form / Letter ID <span style={{ color: 'var(--danger)' }}>*</span>
                   </label>
                   <span
                     style={{
@@ -891,7 +1090,7 @@ export const Step2ProposalDetailsAndBudget = ({
               <div className="cbm-input-group" style={{ marginBottom: 0 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <label className="cbm-label" htmlFor="letter-pdf-input" style={{ fontSize: 11.5, marginBottom: 2 }}>
-                    Sanction Letter (PDF Document) <span style={{ color: 'var(--danger)' }}>*</span>
+                    Approval Form / Letter (PDF Document) <span style={{ color: 'var(--danger)' }}>*</span>
                   </label>
                   <span
                     style={{

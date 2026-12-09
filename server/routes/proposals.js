@@ -44,6 +44,14 @@ const formatProposalRecord = (p) => {
     reservationStatus: p.reservation_status || null,
     reservationReconciledAt: p.reservation_reconciled_at || null,
     reservationReconciliationNote: p.reservation_reconciliation_note || '',
+    cancellationStatus: p.cancellation_status || 'None',
+    cancellationReason: p.cancellation_reason || '',
+    cancellationRequestedAt: p.cancellation_requested_at || null,
+    cancellationRequestedBy: p.cancellation_requested_by || null,
+    cancellationReviewedBy: p.cancellation_reviewed_by || null,
+    cancellationReviewedAt: p.cancellation_reviewed_at || null,
+    cancellationAdminRemarks: p.cancellation_admin_remarks || '',
+    cancelledAt: p.cancelled_at || null,
     createdAt: p.created_at,
     updatedAt: p.updated_at
   };
@@ -181,14 +189,28 @@ router.post('/', authenticateUser, async (req, res) => {
     const activeEventDetails = eventDetails || event_details || {};
     const schemaType = String(activeEventDetails?.schemaType || '').toLowerCase();
     const catLower = trimmedCat.toLowerCase();
+    const subCatLower = String(subCategory || '').toLowerCase();
     const isProcurementOrImpresed =
       catLower.includes('recurring') ||
+      subCatLower.includes('recurring') ||
       catLower.includes('impres') ||
-      ['impresed', 'equipment', 'furniture', 'software', 'consumables', 'services'].includes(schemaType);
+      subCatLower.includes('impres') ||
+      ['impresed', 'imprest', 'equipment', 'furniture', 'software', 'consumables', 'services', 'recurring', 'non_recurring'].includes(schemaType);
 
+    const catDetails = (activeEventDetails && typeof activeEventDetails === 'object') ? activeEventDetails.categoryDetails : null;
     const effectiveTitle = (title && title.trim())
       ? title.trim()
-      : (isProcurementOrImpresed ? String(subCategory || trimmedCat).trim() : '');
+      : (isProcurementOrImpresed
+          ? String(
+              catDetails?.equipmentName ||
+              catDetails?.furnitureType ||
+              catDetails?.softwareName ||
+              catDetails?.itemName ||
+              catDetails?.serviceDescription ||
+              subCategory ||
+              trimmedCat
+            ).trim()
+          : '');
 
     if (!effectiveTitle) {
       return res.status(400).json({ success: false, error: 'Program / Proposal title is required.' });
@@ -203,9 +225,9 @@ router.post('/', authenticateUser, async (req, res) => {
       return res.status(400).json({ success: false, error: 'Valid proposed amount greater than 0 is required.' });
     }
 
-    // Schedule sequence validation
+    // Schedule sequence validation (only for standard date-based event proposals)
     const progDetails = (activeEventDetails && typeof activeEventDetails === 'object') ? activeEventDetails.programmeDetails : null;
-    if (progDetails) {
+    if (progDetails && !isProcurementOrImpresed && programDate) {
       if (progDetails.endDate && progDetails.endDate < programDate) {
         return res.status(400).json({ success: false, error: 'End date cannot precede the start date.' });
       }
@@ -1034,5 +1056,116 @@ const handlePatchStatus = async (req, res) => {
 
 router.patch('/:id/status', authenticateUser, handlePatchStatus);
 router.patch(/^\/(.+)\/status$/, authenticateUser, handlePatchStatus);
+
+// POST /api/proposals/:id/cancel-request - Faculty requests cancellation of their own proposal
+router.post('/:id/cancel-request', authenticateUser, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { reason } = req.body || {};
+    const db = req.supabase;
+
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+    let targetId = id;
+
+    if (!isUuid) {
+      const { data: lookup, error: lookupErr } = await db
+        .from('proposals')
+        .select('id')
+        .eq('proposal_number', id)
+        .maybeSingle();
+      if (lookupErr) return res.status(400).json({ success: false, error: lookupErr.message });
+      if (!lookup) return res.status(404).json({ success: false, error: 'Proposal not found.' });
+      targetId = lookup.id;
+    }
+
+    const { data: rpcData, error: rpcErr } = await db.rpc('request_proposal_cancellation', {
+      p_proposal_id: targetId,
+      p_reason: reason ? String(reason).trim() : null
+    });
+
+    if (rpcErr) {
+      const msg = rpcErr.message || 'Unable to request cancellation.';
+      const status = msg.includes('Authorization failure') ? 403 : msg.includes('not found') ? 404 : 400;
+      return res.status(status).json({ success: false, error: msg });
+    }
+
+    const { data: updated } = await db
+      .from('proposals')
+      .select('*, profiles:faculty_id(id, name, email, employee_id), academic_years:academic_year_id(id, academic_year, budget), budget_categories:category_id(id, name)')
+      .eq('id', targetId)
+      .single();
+
+    const formatted = updated ? formatProposalRecord(updated) : null;
+    return res.json({
+      success: true,
+      message: 'Cancellation request sent to Admin for review.',
+      proposal: formatted,
+      result: rpcData
+    });
+  } catch (err) {
+    console.error('Error requesting proposal cancellation:', err);
+    return res.status(500).json({ success: false, error: 'Failed to submit cancellation request.' });
+  }
+});
+
+// POST /api/proposals/:id/cancel-review - Admin accepts or declines a faculty cancellation request
+router.post('/:id/cancel-review', authenticateUser, requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { decision, remarks } = req.body || {};
+    const db = req.supabase;
+
+    if (!decision || !['accept', 'accepted', 'reject', 'rejected'].includes(String(decision).trim().toLowerCase())) {
+      return res.status(400).json({ success: false, error: 'Decision must be "Accept" or "Reject".' });
+    }
+
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+    let targetId = id;
+
+    if (!isUuid) {
+      const { data: lookup, error: lookupErr } = await db
+        .from('proposals')
+        .select('id')
+        .eq('proposal_number', id)
+        .maybeSingle();
+      if (lookupErr) return res.status(400).json({ success: false, error: lookupErr.message });
+      if (!lookup) return res.status(404).json({ success: false, error: 'Proposal not found.' });
+      targetId = lookup.id;
+    }
+
+    const { data: rpcData, error: rpcErr } = await db.rpc('review_proposal_cancellation', {
+      p_proposal_id: targetId,
+      p_decision: String(decision).trim(),
+      p_admin_remarks: remarks ? String(remarks).trim() : null
+    });
+
+    if (rpcErr) {
+      const msg = rpcErr.message || 'Unable to review cancellation request.';
+      const status = msg.includes('Authorization failure') ? 403 : msg.includes('not found') ? 404 : 400;
+      return res.status(status).json({ success: false, error: msg });
+    }
+
+    const { data: updated } = await db
+      .from('proposals')
+      .select('*, profiles:faculty_id(id, name, email, employee_id), academic_years:academic_year_id(id, academic_year, budget), budget_categories:category_id(id, name)')
+      .eq('id', targetId)
+      .single();
+
+    const formatted = updated ? formatProposalRecord(updated) : null;
+    const wasAccepted = String(decision).trim().toLowerCase().startsWith('accept');
+
+    return res.json({
+      success: true,
+      message: wasAccepted
+        ? `Cancellation accepted for ${formatted?.proposalNumber || 'proposal'}.`
+        : `Cancellation declined for ${formatted?.proposalNumber || 'proposal'}. Proposal remains active.`,
+      proposal: formatted,
+      result: rpcData
+    });
+  } catch (err) {
+    console.error('Error reviewing proposal cancellation:', err);
+    return res.status(500).json({ success: false, error: 'Failed to review cancellation request.' });
+  }
+});
 
 export default router;
