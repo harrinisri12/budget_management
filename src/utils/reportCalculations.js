@@ -249,11 +249,11 @@ export const calculateTable981 = ({
     const computedActual = periodProps.reduce((sum, prop) => {
       const sLower = (prop.status || '').toLowerCase();
       const ssLower = (prop.settlementStatus || '').toLowerCase();
-      const isSettled = sLower === 'settled' || ssLower === 'settled';
+      const isSettled = prop.settlementWorkflowStatus === 'Accepted' || sLower === 'settled' || ssLower === 'settled';
       const isAccepted = ['accepted', 'approved'].includes(sLower);
 
       if (isSettled) {
-        return sum + (Number(prop.settlementAmount ?? prop.amount ?? 0) || 0);
+        return sum + (Number(prop.settlementActualAmount ?? prop.settlementAmount ?? prop.amount ?? 0) || 0);
       }
       if (isAccepted) {
         return sum + (Number(prop.approvedAmount ?? prop.amount ?? 0) || 0);
@@ -345,15 +345,15 @@ export const calculateTable982 = ({
         return mapped === itemName;
       });
 
-      // Sum actual expenses from proposals
+      // Sum actual/committed expenses from proposals (do not count pending settlement claims)
       const propActualSum = matchedProps.reduce((sum, prop) => {
         const sLower = (prop.status || '').toLowerCase();
         const ssLower = (prop.settlementStatus || '').toLowerCase();
-        const isSettled = sLower === 'settled' || ssLower === 'settled';
+        const isSettled = prop.settlementWorkflowStatus === 'Accepted' || sLower === 'settled' || ssLower === 'settled';
         const isAccepted = ['accepted', 'approved'].includes(sLower);
 
         if (isSettled) {
-          return sum + (Number(prop.settlementAmount ?? prop.amount ?? 0) || 0);
+          return sum + (Number(prop.settlementActualAmount ?? prop.settlementAmount ?? prop.amount ?? 0) || 0);
         }
         if (isAccepted) {
           return sum + (Number(prop.approvedAmount ?? prop.amount ?? 0) || 0);
@@ -452,10 +452,11 @@ export const prepareCriteria9Ledger = ({
     // Status filter
     const sLower = (p.status || '').toLowerCase();
     const ssLower = (p.settlementStatus || '').toLowerCase();
+    const isRowSettled = p.settlementWorkflowStatus === 'Accepted' || sLower === 'settled' || ssLower === 'settled';
     if (statusFilter === 'SETTLED_ONLY') {
-      if (sLower !== 'settled' && ssLower !== 'settled') return false;
+      if (!isRowSettled) return false;
     } else if (statusFilter === 'APPROVED_ONLY') {
-      if (!['approved', 'accepted', 'settled'].includes(sLower) && ssLower !== 'settled') return false;
+      if (!['approved', 'accepted', 'settled'].includes(sLower) && !isRowSettled) return false;
     }
 
     return true;
@@ -481,15 +482,18 @@ export const prepareCriteria9Ledger = ({
     // 2. Program Detail (Title)
     const programDetail = progDetails.title || p.title || 'Department Program';
 
-    // 3. Bill Date (from settlement settledAt or document uploadedAt or proposalDate)
+    // 3. Bill Date (from settlementAcceptedAt/settledAt or document uploadedAt or proposalDate)
     const docDetails = p.eventDetails?.documentDetails || {};
-    const billDateRaw = p.settledAt || docDetails.uploadedAt || p.proposalDate;
+    const billDateRaw = p.settlementAcceptedAt || p.settledAt || docDetails.uploadedAt || p.proposalDate;
     const billDateFormatted = formatDateDDMMYYYY(billDateRaw);
 
-    // 4. Amount (Settlement amount > Approved amount > proposed amount)
-    const isSettled = (p.status || '').toLowerCase() === 'settled' || (p.settlementStatus || '').toLowerCase() === 'settled';
+    // 4. Amount (Accepted settlement actual amount > Approved/proposed amount; never count pending claims)
+    const isSettled =
+      p.settlementWorkflowStatus === 'Accepted' ||
+      (p.status || '').toLowerCase() === 'settled' ||
+      (p.settlementStatus || '').toLowerCase() === 'settled';
     const amountVal = isSettled
-      ? Number(p.settlementAmount ?? p.amount ?? 0)
+      ? Number(p.settlementActualAmount ?? p.settlementAmount ?? p.amount ?? 0)
       : Number(p.approvedAmount ?? p.amount ?? 0);
 
     // 5. SDG / Subcategory Tag (matches SDG-8, SDG-9 in handwritten notes in Image 1)

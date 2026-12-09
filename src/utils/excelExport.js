@@ -51,16 +51,18 @@ export const getProposalFileLink = (p) => {
 };
 
 /**
- * Required Nine Excel Columns in exact order:
+ * Required Eleven Excel Columns in exact order:
  * 1. Reference Number
  * 2. Category
  * 3. Subcategory
  * 4. Faculty Name
  * 5. Event Name
- * 6. Proposed Amount
- * 7. Settlement Amount
+ * 6. Proposed / Approved Amount
+ * 7. Actual Settlement Amount
  * 8. Proposal Status
  * 9. Settlement Status
+ * 10. Submission Date
+ * 11. Acceptance Date
  */
 export const REQUIRED_EXCEL_COLUMNS = [
   'Reference Number',
@@ -68,11 +70,20 @@ export const REQUIRED_EXCEL_COLUMNS = [
   'Subcategory',
   'Faculty Name',
   'Event Name',
-  'Proposed Amount',
-  'Settlement Amount',
+  'Proposed / Approved Amount',
+  'Actual Settlement Amount',
   'Proposal Status',
-  'Settlement Status'
+  'Settlement Status',
+  'Submission Date',
+  'Acceptance Date'
 ];
+
+const formatExcelDate = (val) => {
+  if (!val) return '';
+  const d = new Date(val);
+  if (isNaN(d.getTime())) return String(val);
+  return d.toISOString().split('T')[0];
+};
 
 /**
  * Resolves the faculty member's actual full name with robust fallbacks:
@@ -152,7 +163,7 @@ export const exportProposalsToExcel = (proposals = [], academicYearLabel = 'Curr
   if (proposals.length === 0) {
     // Empty state row
     rowsXml += '   <Row ss:Height="24">\n';
-    rowsXml += `    <Cell ss:MergeAcross="8" ss:StyleID="EmptyNoticeStyle"><Data ss:Type="String">No proposal records found matching the specified filters.</Data></Cell>\n`;
+    rowsXml += `    <Cell ss:MergeAcross="10" ss:StyleID="EmptyNoticeStyle"><Data ss:Type="String">No proposal records found matching the specified filters.</Data></Cell>\n`;
     rowsXml += '   </Row>\n';
   } else {
     proposals.forEach((p) => {
@@ -171,30 +182,27 @@ export const exportProposalsToExcel = (proposals = [], academicYearLabel = 'Curr
       // 5. Event Name
       const eventName = p.title || p.eventDetails?.programmeDetails?.title || '—';
 
-      // 6. Proposed Amount (Numeric currency)
-      const proposedAmount = Number(p.amount ?? p.eventDetails?.totalProposedAmount ?? 0) || 0;
+      // 6. Proposed / Approved Amount (Numeric currency, preserves original proposal amount)
+      const proposedAmount = Number(p.approvedAmount ?? p.amount ?? p.eventDetails?.totalProposedAmount ?? 0) || 0;
       totalProposed += proposedAmount;
 
-      // 7. Settlement Amount (Numeric currency if settled/recorded, blank if not reached settlement)
+      // 7. Actual Settlement Amount (ONLY populated for accepted/settled proposals; pending settlements must not count as actual expenditure)
+      const workflowStatus = p.settlementWorkflowStatus || null;
       const normSettlementStatus = String(p.settlementStatus || p.settlement_status || '').toLowerCase().trim();
-      const isSettled = normSettlementStatus === 'settled';
+      const isSettled = workflowStatus === 'Accepted' || normSettlementStatus === 'settled';
+      const isPendingReview = workflowStatus === 'Pending Admin Review' || normSettlementStatus === 'pending_settlement';
 
       let settlementAmountVal = null;
-      if (p.settlementAmount !== null && p.settlementAmount !== undefined && p.settlementAmount !== '') {
-        const parsed = Number(p.settlementAmount);
-        if (!isNaN(parsed)) {
-          settlementAmountVal = parsed;
+      if (isSettled) {
+        const rawActual = p.settlementActualAmount ?? p.settlementAmount ?? p.settlement_amount;
+        if (rawActual !== null && rawActual !== undefined && rawActual !== '') {
+          const parsed = Number(rawActual);
+          if (!isNaN(parsed)) {
+            settlementAmountVal = parsed;
+            totalSettled += parsed;
+            settledCount += 1;
+          }
         }
-      } else if (p.settlement_amount !== null && p.settlement_amount !== undefined && p.settlement_amount !== '') {
-        const parsed = Number(p.settlement_amount);
-        if (!isNaN(parsed)) {
-          settlementAmountVal = parsed;
-        }
-      }
-
-      if (isSettled && settlementAmountVal !== null) {
-        totalSettled += settlementAmountVal;
-        settledCount += 1;
       }
 
       // 8. Proposal Status
@@ -203,13 +211,17 @@ export const exportProposalsToExcel = (proposals = [], academicYearLabel = 'Curr
 
       // 9. Settlement Status
       let settlementStatus = 'Unsettled';
-      if (normSettlementStatus === 'settled') {
-        settlementStatus = 'Settled';
-      } else if (normSettlementStatus === 'pending_settlement' || normSettlementStatus === 'pending') {
-        settlementStatus = 'Pending Settlement';
-      } else if (normSettlementStatus === 'under_review') {
-        settlementStatus = 'Under Review';
+      if (isSettled) {
+        settlementStatus = 'Accepted';
+      } else if (isPendingReview) {
+        settlementStatus = 'Pending Admin Review';
+      } else if (normSettlementStatus === 'pending') {
+        settlementStatus = 'Pending';
       }
+
+      // 10. Submission Date & 11. Acceptance Date
+      const submissionDate = formatExcelDate(p.settlementSubmittedAt || p.submittedAt);
+      const acceptanceDate = isSettled ? formatExcelDate(p.settlementAcceptedAt || p.settledAt || p.settled_at) : '';
 
       // Generate Table Row
       rowsXml += '   <Row ss:Height="22">\n';
@@ -223,9 +235,9 @@ export const exportProposalsToExcel = (proposals = [], academicYearLabel = 'Curr
       rowsXml += `    <Cell ss:StyleID="TextStyle"><Data ss:Type="String">${escapeXml(facultyName)}</Data></Cell>\n`;
       // 5. Event Name
       rowsXml += `    <Cell ss:StyleID="TextStyle"><Data ss:Type="String">${escapeXml(eventName)}</Data></Cell>\n`;
-      // 6. Proposed Amount (Numeric)
+      // 6. Proposed / Approved Amount (Numeric)
       rowsXml += `    <Cell ss:StyleID="CurrencyStyle"><Data ss:Type="Number">${proposedAmount}</Data></Cell>\n`;
-      // 7. Settlement Amount (Numeric if recorded, blank if not reached settlement)
+      // 7. Actual Settlement Amount (Numeric ONLY if accepted/settled, blank otherwise)
       if (settlementAmountVal !== null) {
         rowsXml += `    <Cell ss:StyleID="CurrencyStyle"><Data ss:Type="Number">${settlementAmountVal}</Data></Cell>\n`;
       } else {
@@ -235,6 +247,10 @@ export const exportProposalsToExcel = (proposals = [], academicYearLabel = 'Curr
       rowsXml += `    <Cell ss:StyleID="CenterStyle"><Data ss:Type="String">${escapeXml(proposalStatus)}</Data></Cell>\n`;
       // 9. Settlement Status
       rowsXml += `    <Cell ss:StyleID="CenterStyle"><Data ss:Type="String">${escapeXml(settlementStatus)}</Data></Cell>\n`;
+      // 10. Submission Date
+      rowsXml += `    <Cell ss:StyleID="CenterStyle"><Data ss:Type="String">${escapeXml(submissionDate)}</Data></Cell>\n`;
+      // 11. Acceptance Date
+      rowsXml += `    <Cell ss:StyleID="CenterStyle"><Data ss:Type="String">${escapeXml(acceptanceDate)}</Data></Cell>\n`;
       rowsXml += '   </Row>\n';
     });
 
@@ -247,6 +263,8 @@ export const exportProposalsToExcel = (proposals = [], academicYearLabel = 'Curr
     } else {
       rowsXml += `    <Cell ss:StyleID="TotalBlankStyle"><Data ss:Type="String"></Data></Cell>\n`;
     }
+    rowsXml += `    <Cell ss:StyleID="TotalLabelStyle"><Data ss:Type="String"></Data></Cell>\n`;
+    rowsXml += `    <Cell ss:StyleID="TotalLabelStyle"><Data ss:Type="String"></Data></Cell>\n`;
     rowsXml += `    <Cell ss:StyleID="TotalLabelStyle"><Data ss:Type="String"></Data></Cell>\n`;
     rowsXml += `    <Cell ss:StyleID="TotalLabelStyle"><Data ss:Type="String"></Data></Cell>\n`;
     rowsXml += '   </Row>\n';
@@ -369,10 +387,12 @@ export const exportProposalsToExcel = (proposals = [], academicYearLabel = 'Curr
    <Column ss:Width="140"/> <!-- 3. Subcategory -->
    <Column ss:Width="160"/> <!-- 4. Faculty Name -->
    <Column ss:Width="260"/> <!-- 5. Event Name -->
-   <Column ss:Width="120"/> <!-- 6. Proposed Amount -->
-   <Column ss:Width="120"/> <!-- 7. Settlement Amount -->
+   <Column ss:Width="135"/> <!-- 6. Proposed / Approved Amount -->
+   <Column ss:Width="135"/> <!-- 7. Actual Settlement Amount -->
    <Column ss:Width="110"/> <!-- 8. Proposal Status -->
-   <Column ss:Width="130"/> <!-- 9. Settlement Status -->
+   <Column ss:Width="150"/> <!-- 9. Settlement Status -->
+   <Column ss:Width="120"/> <!-- 10. Submission Date -->
+   <Column ss:Width="120"/> <!-- 11. Acceptance Date -->
 ${rowsXml}  </Table>
  </Worksheet>
 </Workbook>`;

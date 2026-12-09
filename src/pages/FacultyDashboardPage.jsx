@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useBudget } from '../context/BudgetContext';
 import { Badge } from '../components/common/Badge';
 import { TableSkeleton } from '../components/common/Skeleton';
-import { Wallet, FileText, ArrowUpRight, Plus, Eye, Building } from 'lucide-react';
+import { Wallet, FileText, ArrowUpRight, Plus, Eye, Building, Clock, CheckCircle2, Receipt } from 'lucide-react';
 
 export const FacultyDashboardPage = () => {
   const navigate = useNavigate();
@@ -17,6 +17,13 @@ export const FacultyDashboardPage = () => {
   const ayLabel = activeAcademicYear
     ? (activeAcademicYear.name || activeAcademicYear.academicYear || `${activeAcademicYear.startYear} - ${activeAcademicYear.endYear}`)
     : 'No Active Session';
+
+  const formatCurrency = (val) => {
+    const num = Number(val || 0);
+    return num < 0
+      ? `-₹${Math.abs(num).toLocaleString('en-IN')}`
+      : `₹${num.toLocaleString('en-IN')}`;
+  };
 
   return (
     <FacultyLayout pageTitle="Faculty Dashboard">
@@ -103,8 +110,87 @@ export const FacultyDashboardPage = () => {
                 </div>
               </div>
               <div>
-                <div className="cbm-metric-value">₹{metrics.remainingBalance.toLocaleString('en-IN')}</div>
+                <div className="cbm-metric-value" style={{ color: metrics.remainingBalance < 0 ? 'var(--danger-text)' : undefined }}>
+                  {formatCurrency(metrics.remainingBalance)}
+                </div>
                 <div className="cbm-metric-supporting">Available quota for future programs</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 1b. SECTION: SETTLEMENT PROGRESS OVERVIEW */}
+        <section className="cbm-section" aria-labelledby="section-faculty-settlements">
+          <div className="cbm-section-header">
+            <div>
+              <h2 id="section-faculty-settlements" className="cbm-section-title">
+                Settlement Status Summary
+              </h2>
+              <p className="cbm-section-subtitle">
+                Approved proposals eligible for expenditure submission, pending reviews, and accepted settlements
+              </p>
+            </div>
+            <button
+              onClick={() => navigate('/faculty/settlements')}
+              style={{
+                height: 32,
+                padding: '0 12px',
+                borderRadius: 'var(--radius-sm)',
+                backgroundColor: 'var(--bg-surface)',
+                color: 'var(--text-heading)',
+                border: '1px solid var(--border)',
+                fontWeight: 600,
+                fontSize: 12,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4
+              }}
+            >
+              <span>Manage Settlements</span>
+              <ArrowUpRight size={12} style={{ color: 'var(--gold)' }} />
+            </button>
+          </div>
+
+          <div className="cbm-metric-strip">
+            <div className="cbm-metric-item">
+              <div className="cbm-metric-header">
+                <span className="cbm-metric-label">Awaiting Settlement</span>
+                <div className="cbm-metric-icon">
+                  <Receipt size={15} />
+                </div>
+              </div>
+              <div>
+                <div className="cbm-metric-value">{metrics.awaitingSettlementCount}</div>
+                <div className="cbm-metric-supporting">Approved proposals eligible to settle</div>
+              </div>
+            </div>
+
+            <div className="cbm-metric-item">
+              <div className="cbm-metric-header">
+                <span className="cbm-metric-label">Pending Admin Review</span>
+                <div className="cbm-metric-icon">
+                  <Clock size={15} />
+                </div>
+              </div>
+              <div>
+                <div className="cbm-metric-value">{metrics.pendingReviewCount}</div>
+                <div className="cbm-metric-supporting">Submitted with evidence</div>
+              </div>
+            </div>
+
+            <div className="cbm-metric-item">
+              <div className="cbm-metric-header">
+                <span className="cbm-metric-label">Accepted Settlements</span>
+                <div className="cbm-metric-icon">
+                  <CheckCircle2 size={15} />
+                </div>
+              </div>
+              <div>
+                <div className="cbm-metric-value">{metrics.acceptedSettlementCount}</div>
+                <div className="cbm-metric-supporting">
+                  ₹{metrics.acceptedSettlementTotal.toLocaleString('en-IN')} accepted expenditure
+                </div>
               </div>
             </div>
           </div>
@@ -280,18 +366,18 @@ export const FacultyDashboardPage = () => {
                   <p style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 1 }}>{selectedProposal.guestDetails || 'None specified'}</p>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: selectedProposal.settlementStatus === 'Settled' || selectedProposal.settlement_status === 'Settled' ? '1fr 1fr' : '1fr', gap: 12 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: (selectedProposal.settlementWorkflowStatus === 'Accepted' || (selectedProposal.settlementStatus || '').toLowerCase() === 'settled') ? '1fr 1fr' : '1fr', gap: 12 }}>
                   <div>
                     <span style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Proposed Amount</span>
                     <p style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-heading)', marginTop: 1 }}>
                       ₹{Number(selectedProposal.amount || 0).toLocaleString('en-IN')}
                     </p>
                   </div>
-                  {(selectedProposal.settlementStatus === 'Settled' || selectedProposal.settlement_status === 'Settled') && (
+                  {(selectedProposal.settlementWorkflowStatus === 'Accepted' || (selectedProposal.settlementStatus || '').toLowerCase() === 'settled') && (
                     <div>
-                      <span style={{ fontSize: 11, color: 'var(--primary)', textTransform: 'uppercase', fontWeight: 600 }}>Settled Expense</span>
+                      <span style={{ fontSize: 11, color: 'var(--primary)', textTransform: 'uppercase', fontWeight: 600 }}>Accepted Settlement</span>
                       <p style={{ fontSize: 20, fontWeight: 800, color: 'var(--primary)', marginTop: 1 }}>
-                        ₹{Number(selectedProposal.settlementAmount ?? selectedProposal.settlement_amount ?? 0).toLocaleString('en-IN')}
+                        ₹{Number(selectedProposal.settlementActualAmount ?? selectedProposal.settlementAmount ?? selectedProposal.settlement_amount ?? 0).toLocaleString('en-IN')}
                       </p>
                     </div>
                   )}

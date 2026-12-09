@@ -8,23 +8,26 @@ export const CSEAPage = () => {
   const { categories, activeAcademicYear, proposals } = useBudget();
 
   // Find CSEA category from active academic year or budget categories
-  const activeCategories = activeAcademicYear?.categories || categories || [];
+  const activeCategories = (activeAcademicYear?.categories && activeAcademicYear.categories.length > 0)
+    ? activeAcademicYear.categories
+    : (categories || []);
   const cseaCategory = activeCategories.find(c => c.name.toLowerCase().includes('csea')) || null;
 
   const allocated = Number(cseaCategory?.budget || cseaCategory?.allocated_amount || 0);
 
-  // Filter proposals and activities for CSEA
-  const cseaProposals = proposals.filter(p =>
-    (p.category || '').toLowerCase().includes('csea')
-  );
+  // Filter proposals and activities for CSEA in the active academic year
+  const cseaProposals = proposals.filter((p) => {
+    const matchesAy = !activeAcademicYear?.id || !p.academicYearId || p.academicYearId === activeAcademicYear.id;
+    return matchesAy && (p.category || '').toLowerCase().includes('csea');
+  });
 
   const spent = cseaProposals.reduce((sum, p) => {
     const sLower = (p.status || '').toLowerCase();
     const ssLower = (p.settlementStatus || '').toLowerCase();
-    const isSettled = sLower === 'settled' || ssLower === 'settled';
+    const isSettled = p.settlementWorkflowStatus === 'Accepted' || sLower === 'settled' || ssLower === 'settled';
     const isAccepted = ['accepted', 'approved'].includes(sLower);
     if (isSettled) {
-      return sum + (Number(p.settlementAmount ?? p.actualAmount ?? p.amount ?? 0) || 0);
+      return sum + (Number(p.settlementActualAmount ?? p.settlementAmount ?? p.amount ?? 0) || 0);
     }
     if (isAccepted) {
       return sum + (Number(p.approvedAmount ?? p.amount ?? 0) || 0);
@@ -32,7 +35,7 @@ export const CSEAPage = () => {
     return sum;
   }, 0);
 
-  const remaining = Math.max(0, allocated - spent);
+  const remaining = allocated - spent;
   const spentPercent = allocated > 0 ? ((spent / allocated) * 100).toFixed(1) : '0';
 
   const ayLabel = activeAcademicYear?.name || activeAcademicYear?.academicYear || 'No Active Academic Year';
@@ -92,7 +95,11 @@ export const CSEAPage = () => {
 
             <div className="cbm-metric-item cbm-metric-item-highlight">
               <span className="cbm-metric-label">Remaining Balance</span>
-              <div className="cbm-metric-value">₹{remaining.toLocaleString('en-IN')}</div>
+              <div className="cbm-metric-value" style={{ color: remaining < 0 ? 'var(--danger-text)' : undefined }}>
+                {remaining < 0
+                  ? `-₹${Math.abs(remaining).toLocaleString('en-IN')}`
+                  : `₹${remaining.toLocaleString('en-IN')}`}
+              </div>
               <span className="cbm-metric-supporting">Available for association activities</span>
             </div>
           </div>

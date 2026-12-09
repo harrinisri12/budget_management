@@ -3,6 +3,7 @@ import { NavLink, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   FileSpreadsheet,
+  Receipt,
   PlusCircle,
   User,
   LogOut,
@@ -33,6 +34,11 @@ export const FacultySidebar = ({ isMobileOpen, setIsMobileOpen }) => {
       label: 'My Proposals',
       path: '/faculty/proposals',
       icon: FileSpreadsheet
+    },
+    {
+      label: 'Settlements',
+      path: '/faculty/settlements',
+      icon: Receipt
     },
     {
       label: 'New Proposal',

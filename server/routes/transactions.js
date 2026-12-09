@@ -24,6 +24,8 @@ router.get('/', authenticateUser, async (req, res) => {
       department: t.departments?.code || 'CSE',
       category: t.budget_categories?.name || 'General Activity',
       categoryId: t.category_id,
+      proposalId: t.proposal_id || null,
+      settlementId: t.settlement_id || null,
       amount: Number(t.amount),
       status: t.status,
       description: t.description,

@@ -102,7 +102,8 @@ router.get('/dashboard', authenticateUser, async (req, res) => {
     const pendingCount = pendingProps.length;
     const pendingTotal = pendingProps.reduce((sum, p) => sum + Number(p.amount || 0), 0);
 
-    // Compute spent per category based on budget calculation rules
+    // Compute spent per category based on budget calculation rules:
+    // Accepted/Approved unsettled proposals use reserved p.amount; settled proposals use p.settlement_amount.
     const catProposalsMap = {};
     acceptedProps.forEach(p => {
       const catId = p.category_id;
@@ -110,41 +111,81 @@ router.get('/dashboard', authenticateUser, async (req, res) => {
       if (!catProposalsMap[catId]) {
         catProposalsMap[catId] = 0;
       }
-      // If settled, count actual settlement amount; if unsettled, count provisional proposed amount
       if (p.settlement_status === 'settled' && p.settlement_amount !== null && p.settlement_amount !== undefined) {
         catProposalsMap[catId] += Number(p.settlement_amount || 0);
       } else {
-        catProposalsMap[catId] += Number(p.approved_amount ?? p.amount ?? 0);
+        catProposalsMap[catId] += Number(p.amount ?? 0);
       }
     });
 
-    // 4. Calculate category breakdown with exact dynamic spent amounts
+    // 5. Fetch transactions once (used for monthly spending and standalone transaction fallback without double-counting proposals)
+    const { data: txns } = await db
+      .from('transactions')
+      .select('amount, transaction_date, status, proposal_id, category_id')
+      .order('transaction_date', { ascending: true });
+
+    const standaloneCatMap = {};
+    (txns || []).forEach(t => {
+      if (!t.proposal_id && t.category_id && ['approved', 'settled'].includes(String(t.status || '').toLowerCase())) {
+        standaloneCatMap[t.category_id] = (standaloneCatMap[t.category_id] || 0) + Number(t.amount || 0);
+      }
+    });
+
+    // 4. Calculate category breakdown (prefer stored c.spent_amount when recorded, without clamping negative remaining)
     const totalAllocated = cats.reduce((sum, c) => sum + Number(c.allocated_amount || 0), 0);
-    
+
     const categoryAllocations = cats.map(c => {
       const allocated = Number(c.allocated_amount || 0);
-      // Use dynamic sum of accepted + settled proposals, fallback to recorded spent_amount
       const propSpent = catProposalsMap[c.id];
-      const spent = propSpent !== undefined ? propSpent : Number(c.spent_amount || 0);
+      const standaloneSpent = standaloneCatMap[c.id] || 0;
+      const fallbackSpent = (propSpent || 0) + standaloneSpent;
+      const storedSpent = Number(c.spent_amount || 0);
+      const spent = storedSpent !== 0 || (propSpent === undefined && standaloneSpent === 0) ? storedSpent : fallbackSpent;
       const pct = totalBudget > 0 ? Number(((allocated / totalBudget) * 100).toFixed(1)) : 0;
       return {
         id: c.id,
         name: c.name,
         allocated,
         spent,
+        remaining: allocated - spent,
         color: CATEGORY_COLORS[c.name] || '#443CDE',
         percentage: pct
       };
     });
 
     const totalSpent = categoryAllocations.reduce((sum, c) => sum + c.spent, 0);
-    const remaining = Math.max(0, totalBudget - totalSpent);
+    // Do NOT clamp remaining balance to zero — preserve negative remaining when overspent
+    const remaining = totalBudget - totalSpent;
 
-    // 5. Calculate monthly spending from real database transactions or accepted/settled proposals
-    const { data: txns } = await db
-      .from('transactions')
-      .select('amount, transaction_date, status')
-      .order('transaction_date', { ascending: true });
+    // 4b. Settlement workflow summary metrics (graceful if settlements table not yet created)
+    let settlementSummary = {
+      pendingReviewCount: 0,
+      acceptedCount: 0,
+      totalActualExpenditure: 0,
+      overBudgetCount: 0
+    };
+    try {
+      let setQuery = db
+        .from('settlements')
+        .select('id, status, approved_amount, actual_amount')
+        .eq('is_active', true);
+      if (activeAyId) {
+        setQuery = setQuery.eq('academic_year_id', activeAyId);
+      }
+      const { data: setRows, error: setErr } = await setQuery;
+      if (!setErr && Array.isArray(setRows)) {
+        const pendingRows = setRows.filter(s => s.status === 'Pending Admin Review');
+        const acceptedRows = setRows.filter(s => s.status === 'Accepted');
+        settlementSummary = {
+          pendingReviewCount: pendingRows.length,
+          acceptedCount: acceptedRows.length,
+          totalActualExpenditure: acceptedRows.reduce((sum, s) => sum + Number(s.actual_amount || 0), 0),
+          overBudgetCount: acceptedRows.filter(s => Number(s.actual_amount || 0) > Number(s.approved_amount || 0)).length
+        };
+      }
+    } catch {
+      // Ignore if settlements table not yet created
+    }
 
     const monthlyMap = {};
     if (txns && txns.length > 0) {
@@ -168,7 +209,7 @@ router.get('/dashboard', authenticateUser, async (req, res) => {
         }
         const effectiveAmount = (p.settlement_status === 'settled' && p.settlement_amount !== null)
           ? Number(p.settlement_amount)
-          : Number(p.approved_amount ?? p.amount ?? 0);
+          : Number(p.amount ?? 0);
         monthlyMap[monthName].spending += effectiveAmount;
       });
     }
@@ -190,8 +231,10 @@ router.get('/dashboard', authenticateUser, async (req, res) => {
         spent: totalSpent,
         remaining,
         pendingCount,
-        pendingTotal
+        pendingTotal,
+        ...settlementSummary
       },
+      categories: cats,
       categoryAllocations,
       monthlySpending
     });

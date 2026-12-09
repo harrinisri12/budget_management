@@ -216,7 +216,7 @@ export const ReportsPage = () => {
     const rows = (categories || []).map((cat) => {
       const allocated = Number(cat.allocated_amount || cat.budget || 0);
       const spent = Number(cat.spent_amount || 0);
-      const remaining = Math.max(0, allocated - spent);
+      const remaining = allocated - spent;
       const util = allocated > 0 ? ((spent / allocated) * 100).toFixed(1) : '0';
       return [`"${(cat.name || '').replace(/"/g, '""')}"`, allocated, spent, remaining, `${util}%`, 0];
     });
@@ -225,16 +225,46 @@ export const ReportsPage = () => {
   };
 
   const downloadProposalsAuditReport = () => {
-    const headers = ['Proposal ID', 'Program Title', 'Category', 'Subcategory', 'Faculty Name', 'Amount (INR)', 'Status', 'Program Date'];
+    const headers = [
+      'Proposal ID',
+      'Program Title',
+      'Category',
+      'Subcategory',
+      'Faculty Name',
+      'Proposed / Approved Amount (INR)',
+      'Actual Settlement Amount (INR)',
+      'Proposal Status',
+      'Settlement Status',
+      'Submission Date',
+      'Acceptance Date',
+      'Program Date'
+    ];
     const rows = (proposals || []).map((p) => {
+      const wfStatus = p.settlementWorkflowStatus;
+      const normSet = String(p.settlementStatus || '').toLowerCase();
+      const isSettled = wfStatus === 'Accepted' || normSet === 'settled';
+      const approvedAmt = Number(p.approvedAmount ?? p.amount ?? 0);
+      const actualSettlementAmt = isSettled
+        ? Number(p.settlementActualAmount ?? p.settlementAmount ?? 0)
+        : '';
+      const settlementLabel = wfStatus || (normSet === 'settled' ? 'Accepted' : normSet === 'pending_settlement' ? 'Pending Admin Review' : 'Unsettled');
+      const submittedDate = p.settlementSubmittedAt ? new Date(p.settlementSubmittedAt).toISOString().split('T')[0] : '';
+      const acceptedDate = isSettled && (p.settlementAcceptedAt || p.settledAt)
+        ? new Date(p.settlementAcceptedAt || p.settledAt).toISOString().split('T')[0]
+        : '';
+
       return [
         `"${p.proposalNumber || p.id}"`,
         `"${(p.title || '').replace(/"/g, '""')}"`,
         `"${(p.category || '').replace(/"/g, '""')}"`,
         `"${(p.subCategory || '').replace(/"/g, '""')}"`,
         `"${(p.facultyName || '').replace(/"/g, '""')}"`,
-        Number(p.settlementAmount ?? p.amount ?? 0),
+        approvedAmt,
+        actualSettlementAmt,
         `"${p.status || 'Approved'}"`,
+        `"${settlementLabel}"`,
+        `"${submittedDate}"`,
+        `"${acceptedDate}"`,
         `"${p.programDate || ''}"`
       ];
     });
@@ -535,7 +565,7 @@ export const ReportsPage = () => {
                         Official Proposals &amp; Settlements Register ({ayLabel})
                       </div>
                       <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                        Official 9-column Microsoft Excel spreadsheet containing Reference Number, Category, Subcategory, Faculty Name, Event Name, Proposed Amount, Settlement Amount, Proposal Status, and Settlement Status.
+                        Official 11-column Microsoft Excel spreadsheet containing Reference Number, Category, Subcategory, Faculty Name, Event Name, Proposed / Approved Amount, Actual Settlement Amount, Proposal Status, Settlement Status, Submission Date, and Acceptance Date.
                       </div>
                     </td>
                     <td>Microsoft Excel (.xlsx)</td>

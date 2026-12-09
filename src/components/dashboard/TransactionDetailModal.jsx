@@ -110,7 +110,13 @@ export const TransactionDetailModal = ({ transaction, isOpen, onClose }) => {
             <div>
               <p style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase' }}>EVALUATION STAGE</p>
               <p style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-heading)', marginTop: 1 }}>
-                {transaction.status === 'Approved' ? 'HOD & Dean Approved' : transaction.status === 'Rejected' ? 'Evaluation Declined' : 'Under Review'}
+                {transaction.status === 'Settled'
+                  ? 'Settlement Accepted'
+                  : transaction.status === 'Approved'
+                    ? 'HOD & Dean Approved'
+                    : transaction.status === 'Rejected'
+                      ? 'Evaluation Declined'
+                      : 'Under Review'}
               </p>
             </div>
           </div>

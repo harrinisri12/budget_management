@@ -3,6 +3,7 @@ import { NavLink, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   FileSpreadsheet,
+  Receipt,
   Users,
   CalendarRange,
   FileText,
@@ -142,6 +143,33 @@ export const Sidebar = ({ isMobileOpen, setIsMobileOpen }) => {
                 <>
                   <FileSpreadsheet size={16} style={{ color: isActive ? 'var(--gold)' : 'var(--slate-500)' }} />
                   <span>Proposals</span>
+                </>
+              )}
+            </NavLink>
+
+            {/* 2b. Settlements */}
+            <NavLink
+              to="/settlements"
+              onClick={() => setIsMobileOpen && setIsMobileOpen(false)}
+              style={({ isActive }) => ({
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+                padding: '11px 14px',
+                borderRadius: 'var(--radius-sm)',
+                fontSize: 13,
+                fontWeight: isActive ? 700 : 500,
+                textDecoration: 'none',
+                color: isActive ? 'var(--gold-text)' : 'var(--text-body)',
+                backgroundColor: isActive ? 'var(--gold-subtle)' : 'transparent',
+                borderLeft: isActive ? '3px solid var(--gold)' : '3px solid transparent',
+                transition: 'all 0.15s ease'
+              })}
+            >
+              {({ isActive }) => (
+                <>
+                  <Receipt size={16} style={{ color: isActive ? 'var(--gold)' : 'var(--slate-500)' }} />
+                  <span>Settlements</span>
                 </>
               )}
             </NavLink>

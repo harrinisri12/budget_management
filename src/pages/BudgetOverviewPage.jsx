@@ -6,42 +6,60 @@ import { Button } from '../components/common/Button';
 import { useBudget } from '../context/BudgetContext';
 
 export const BudgetOverviewPage = () => {
-  const { categories, activeAcademicYear, proposals, showToast } = useBudget();
+  const { categories, activeAcademicYear, proposals, transactions, showToast } = useBudget();
 
-  const ayCategories = activeAcademicYear?.categories || categories || [];
+  const ayCategories = (activeAcademicYear?.categories && activeAcademicYear.categories.length > 0)
+    ? activeAcademicYear.categories
+    : (categories || []).filter(
+        (c) => !activeAcademicYear?.id || !c.academic_year_id || c.academic_year_id === activeAcademicYear.id
+      );
+
   const ayLabel = activeAcademicYear
     ? (activeAcademicYear.name || activeAcademicYear.academicYear || `${activeAcademicYear.startYear} - ${activeAcademicYear.endYear}`)
     : 'No Active Academic Year';
 
+  const activeYearProposals = (proposals || []).filter(
+    (p) => !activeAcademicYear?.id || !p.academicYearId || p.academicYearId === activeAcademicYear.id
+  );
+
   const unitsData = ayCategories.map(cat => {
     const allocated = Number(cat.budget || cat.allocated_amount || 0);
 
-    const catProposals = (proposals || []).filter(
+    const catProposals = activeYearProposals.filter(
       p => p.categoryId === cat.id || (p.category && cat.name && p.category.trim().toLowerCase() === cat.name.trim().toLowerCase())
     );
+
+    const isProposalSettled = (p) =>
+      p.settlementWorkflowStatus === 'Accepted' || (p.settlementStatus || '').toLowerCase() === 'settled';
 
     // Reserved amount: accepted proposals awaiting settlement
     const reserved = catProposals.reduce((sum, p) => {
       const statusLower = (p.status || '').toLowerCase();
-      const settlementStatusLower = (p.settlementStatus || '').toLowerCase();
       const isAccepted = ['accepted', 'approved'].includes(statusLower);
-      const isSettled = settlementStatusLower === 'settled';
-      if (isAccepted && !isSettled) {
-        return sum + Number(p.amount || p.approvedAmount || 0);
+      if (isAccepted && !isProposalSettled(p)) {
+        return sum + Number(p.approvedAmount ?? p.amount ?? 0);
       }
       return sum;
     }, 0);
 
-    // Actual expenditure: finalized settlements
-    const actual = catProposals.reduce((sum, p) => {
-      const settlementStatusLower = (p.settlementStatus || '').toLowerCase();
-      if (settlementStatusLower === 'settled') {
-        return sum + Number(p.settlementAmount ?? p.amount ?? 0);
+    // Actual expenditure: accepted settlements + standalone category transactions (proposal_id IS NULL)
+    const proposalActual = catProposals.reduce((sum, p) => {
+      if (isProposalSettled(p)) {
+        return sum + Number(p.settlementActualAmount ?? p.settlementAmount ?? p.amount ?? 0);
       }
       return sum;
     }, 0);
 
-    const remaining = Math.max(0, allocated - reserved - actual);
+    const standaloneActual = (transactions || []).reduce((sum, t) => {
+      const statusLower = String(t.status || '').toLowerCase();
+      if (!t.proposalId && t.categoryId === cat.id && (statusLower === 'approved' || statusLower === 'settled')) {
+        return sum + Number(t.amount || 0);
+      }
+      return sum;
+    }, 0);
+
+    const actual = proposalActual + standaloneActual;
+    const remaining = allocated - reserved - actual;
     const spent = reserved + actual;
     const utilization = allocated > 0 ? Math.min(100, Math.round((spent / allocated) * 100)) : 0;
     const subCount = cat.subcategories?.length || 0;
@@ -70,7 +88,7 @@ export const BudgetOverviewPage = () => {
       u.subCount,
       u.allocated,
       u.spent,
-      Math.max(0, u.allocated - u.spent),
+      u.allocated - u.spent,
       `${u.utilization}%`,
       u.proposalsCount
     ]);

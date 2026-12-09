@@ -1,8 +1,7 @@
 import express from 'express';
 import { supabaseAdmin } from '../supabaseClient.js';
 import { authenticateUser } from '../middleware/auth.js';
-import { requireAdmin, requireAdminOrHod } from '../middleware/roles.js';
-import { processProposalSettlement } from './settlements.js';
+import { requireAdmin } from '../middleware/roles.js';
 
 const router = express.Router();
 
@@ -10,6 +9,7 @@ const router = express.Router();
 const formatProposalRecord = (p) => {
   const ayLabel = p.academic_years?.academic_year || p.academic_years?.name || 'Academic Year';
   const catLabel = p.category || p.budget_categories?.name || 'Department Activity';
+  const isApproved = ['Accepted', 'accepted', 'Approved', 'approved'].includes(p.status);
 
   return {
     id: p.id,
@@ -34,14 +34,16 @@ const formatProposalRecord = (p) => {
     status: p.status,
     adminRemarks: p.admin_remarks || '',
     acceptedAt: p.accepted_at || null,
-    rejectedAt: p.rejected_at || null,
-    approvedAmount: p.approved_amount !== null && p.approved_amount !== undefined ? Number(p.approved_amount) : (['Accepted', 'accepted', 'Approved', 'approved'].includes(p.status) ? Number(p.amount || 0) : null),
+    acceptedBy: p.accepted_by || null,
+    rejectedAt: p.rejected_at || p.rejection_timestamp || null,
+    rejectedBy: p.rejected_by || null,
+    approvedAmount: isApproved ? Number(p.amount || 0) : null,
     settlementAmount: p.settlement_amount !== null && p.settlement_amount !== undefined ? Number(p.settlement_amount) : null,
-    settlementStatus: p.settlement_status || (p.settlement_amount !== null && p.settlement_amount !== undefined ? 'settled' : 'unsettled'),
+    settlementStatus: p.settlement_status || (p.settlement_amount !== null && p.settlement_amount !== undefined ? 'settled' : 'pending'),
     settledAt: p.settled_at || null,
-    settledBy: p.settled_by || null,
-    settlementRemarks: p.settlement_remarks || '',
-    reviewedBy: p.reviewed_by || null,
+    reservationStatus: p.reservation_status || null,
+    reservationReconciledAt: p.reservation_reconciled_at || null,
+    reservationReconciliationNote: p.reservation_reconciliation_note || '',
     createdAt: p.created_at,
     updatedAt: p.updated_at
   };
@@ -462,7 +464,9 @@ export const executeProposalAcceptance = async ({ proposalId, adminProfile, rema
   }
 
   if (!prop) {
-    throw new Error(`Proposal not found with identifier '${proposalId}'.`);
+    const notFoundErr = new Error(`Proposal not found with identifier '${proposalId}'.`);
+    notFoundErr.status = 404;
+    throw notFoundErr;
   }
 
   // Prevent acceptance if already processed / approved / accepted
@@ -479,7 +483,6 @@ export const executeProposalAcceptance = async ({ proposalId, adminProfile, rema
   try {
     const { data: rpcData, error: rpcErr } = await dbClient.rpc('accept_proposal', {
       p_proposal_id: prop.id,
-      p_admin_id: adminProfile.id,
       p_remarks: remarks || null
     });
 
@@ -500,10 +503,10 @@ export const executeProposalAcceptance = async ({ proposalId, adminProfile, rema
     if (!rpcCallErr.message.includes('function') && !rpcCallErr.message.includes('does not exist') && !rpcCallErr.message.includes('404')) {
       throw rpcCallErr;
     }
-    // Fall back to atomic sequence below
+    // Fall back to Express sequence below if RPC is not yet installed
   }
 
-  // 3. Fallback: Validate budget sufficiency and deduct immediately
+  // 3. Fallback: Validate budget sufficiency and reserve immediately
   const proposedAmount = Number(prop.amount || 0);
 
   if (prop.category_id) {
@@ -520,7 +523,7 @@ export const executeProposalAcceptance = async ({ proposalId, adminProfile, rema
     if (cat) {
       const allocated = Number(cat.allocated_amount || 0);
       const spent = Number(cat.spent_amount || 0);
-      const available = Math.max(0, allocated - spent);
+      const available = allocated - spent;
 
       if (proposedAmount > available) {
         throw new Error(
@@ -528,7 +531,6 @@ export const executeProposalAcceptance = async ({ proposalId, adminProfile, rema
         );
       }
 
-      // Deduct immediately by incrementing spent_amount
       const newSpent = spent + proposedAmount;
       const { error: catUpdateErr } = await dbClient
         .from('budget_categories')
@@ -536,18 +538,18 @@ export const executeProposalAcceptance = async ({ proposalId, adminProfile, rema
         .eq('id', cat.id);
 
       if (catUpdateErr) {
-        throw new Error(`Failed to deduct proposed amount from category budget: ${catUpdateErr.message}`);
+        throw new Error(`Failed to reserve proposed amount in category budget: ${catUpdateErr.message}`);
       }
     }
   }
 
-  // 4. Update proposal status to canonical 'Approved'
+  // 4. Update proposal status to canonical 'Approved' using actual live columns
   const fullUpdates = {
     status: 'Approved',
-    approved_amount: proposedAmount,
     accepted_at: new Date().toISOString(),
-    reviewed_by: adminProfile.id,
-    settlement_status: 'unsettled',
+    accepted_by: adminProfile.id,
+    settlement_status: 'pending',
+    reservation_status: 'reserved',
     updated_at: new Date().toISOString()
   };
 
@@ -562,11 +564,12 @@ export const executeProposalAcceptance = async ({ proposalId, adminProfile, rema
     .select('*, profiles:faculty_id(id, name, email, employee_id), academic_years:academic_year_id(id, academic_year, budget), budget_categories:category_id(id, name)')
     .single();
 
-  // If approved_amount or extension columns are missing from PostgREST schema cache (PGRST204),
-  // gracefully fall back to updating the core columns so the operation succeeds
   if (updateError && (updateError.message?.includes('column') || updateError.code === 'PGRST204')) {
     const coreUpdates = {
       status: 'Approved',
+      accepted_at: new Date().toISOString(),
+      accepted_by: adminProfile.id,
+      settlement_status: 'pending',
       updated_at: new Date().toISOString()
     };
     if (remarks !== undefined && remarks !== null) {
@@ -589,36 +592,39 @@ export const executeProposalAcceptance = async ({ proposalId, adminProfile, rema
     throw new Error(`Failed to update proposal status: ${updateError.message}`);
   }
 
-  // 5. Create or sync linked transaction
+  // 5. Create linked 'Approved' reservation transaction if one does not already exist
   try {
-    const { count } = await dbClient.from('transactions').select('id', { count: 'exact', head: true });
-    const nextTxnNum = `TXN-${1000 + (count || 0) + 1}`;
-
-    const { data: dept } = await dbClient
-      .from('departments')
+    const { data: existingApprovedTxn } = await dbClient
+      .from('transactions')
       .select('id')
-      .eq('code', 'CSE')
+      .eq('proposal_id', prop.id)
+      .eq('status', 'Approved')
       .maybeSingle();
 
-    await dbClient
-      .from('transactions')
-      .delete()
-      .eq('proposal_id', prop.id);
+    if (!existingApprovedTxn) {
+      const nextTxnNum = `TXN-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
 
-    await dbClient
-      .from('transactions')
-      .insert({
-        transaction_number: nextTxnNum,
-        department_id: dept?.id || null,
-        category_id: updated.category_id || null,
-        proposal_id: prop.id,
-        amount: proposedAmount,
-        transaction_date: new Date().toISOString().split('T')[0],
-        status: 'Approved',
-        description: updated.title ? `${updated.title} (Accepted Proposal Allocation)` : 'Accepted Proposal Allocation',
-        requested_by: updated.faculty_id || null,
-        vendor: updated.guest_details || 'Kongu Procurement'
-      });
+      const { data: dept } = await dbClient
+        .from('departments')
+        .select('id')
+        .eq('code', 'CSE')
+        .maybeSingle();
+
+      await dbClient
+        .from('transactions')
+        .insert({
+          transaction_number: nextTxnNum,
+          department_id: dept?.id || null,
+          category_id: updated.category_id || null,
+          proposal_id: prop.id,
+          amount: proposedAmount,
+          transaction_date: new Date().toISOString().split('T')[0],
+          status: 'Approved',
+          description: updated.title ? `${updated.title} (Approved Budget Reservation)` : 'Approved Budget Reservation',
+          requested_by: updated.faculty_id || null,
+          vendor: updated.guest_details || 'Kongu Procurement'
+        });
+    }
   } catch (txnErr) {
     console.warn('Transaction sync notice on acceptance:', txnErr.message);
   }
@@ -668,7 +674,40 @@ export const executeProposalRejection = async ({ proposalId, adminProfile, remar
   }
 
   if (!prop) {
-    throw new Error(`Proposal not found with identifier '${proposalId}'.`);
+    const notFoundErr = new Error(`Proposal not found with identifier '${proposalId}'.`);
+    notFoundErr.status = 404;
+    throw notFoundErr;
+  }
+
+  // Prevent rejection if the proposal has entered or completed the settlement workflow
+  if ((prop.settlement_status || '').toLowerCase() === 'settled') {
+    const conflictErr = new Error(
+      `Conflict: Proposal ${prop.proposal_number || prop.id} cannot be rejected because its settlement has already been accepted.`
+    );
+    conflictErr.status = 409;
+    throw conflictErr;
+  }
+
+  const { data: existingSettlement, error: setCheckErr } = await dbClient
+    .from('settlements')
+    .select('id, status, is_active')
+    .eq('proposal_id', prop.id)
+    .or('is_active.eq.true,status.eq.Accepted')
+    .limit(1)
+    .maybeSingle();
+
+  if (setCheckErr && !setCheckErr.message?.includes('does not exist')) {
+    throw new Error(`Database error checking settlement status: ${setCheckErr.message}`);
+  }
+
+  if (existingSettlement) {
+    const conflictErr = new Error(
+      existingSettlement.status === 'Accepted'
+        ? `Conflict: Proposal ${prop.proposal_number || prop.id} cannot be rejected because an Accepted settlement exists.`
+        : `Conflict: Proposal ${prop.proposal_number || prop.id} cannot be rejected because it already has an active settlement (${existingSettlement.status}).`
+    );
+    conflictErr.status = 409;
+    throw conflictErr;
   }
 
   // 2. Try PostgreSQL atomic RPC function first
@@ -704,7 +743,7 @@ export const executeProposalRejection = async ({ proposalId, adminProfile, remar
   if (['accepted', 'approved'].includes(prevStatus) && prop.category_id) {
     const prevDeduction = prop.settlement_status === 'settled' && prop.settlement_amount !== null
       ? Number(prop.settlement_amount)
-      : Number(prop.approved_amount || prop.amount || 0);
+      : Number(prop.amount || 0);
 
     const { data: cat } = await dbClient
       .from('budget_categories')
@@ -713,7 +752,7 @@ export const executeProposalRejection = async ({ proposalId, adminProfile, remar
       .maybeSingle();
 
     if (cat) {
-      const newSpent = Math.max(0, Number(cat.spent_amount || 0) - prevDeduction);
+      const newSpent = Number(cat.spent_amount || 0) - prevDeduction;
       await dbClient
         .from('budget_categories')
         .update({ spent_amount: newSpent })
@@ -731,8 +770,8 @@ export const executeProposalRejection = async ({ proposalId, adminProfile, remar
   const rejectionTimestamp = new Date().toISOString();
   const fullUpdates = {
     status: 'Rejected',
-    rejected_at: rejectionTimestamp,
-    reviewed_by: adminProfile.id,
+    rejection_timestamp: rejectionTimestamp,
+    rejected_by: adminProfile.id,
     updated_at: rejectionTimestamp
   };
 
@@ -829,41 +868,11 @@ const handleRejectProposal = async (req, res) => {
     });
   } catch (err) {
     console.error('Error rejecting proposal:', err);
-    return res.status(400).json({ success: false, error: err.message || 'Error rejecting proposal.' });
+    return res.status(err.status || 400).json({ success: false, error: err.message || 'Error rejecting proposal.' });
   }
 };
 
-// Handler for settling proposal
-const handleSettleProposal = async (req, res) => {
-  try {
-    const rawId = req.params.id || req.params[0] || req.body.proposalId || req.body.id;
-    if (!rawId) {
-      return res.status(400).json({ success: false, error: 'Proposal ID is required.' });
-    }
-
-    const id = decodeURIComponent(String(rawId)).replace(/^\/+|\/+$/g, '');
-    const { settlementAmount, remarks } = req.body;
-
-    if (settlementAmount === undefined || settlementAmount === null || Number(settlementAmount) < 0) {
-      return res.status(400).json({ success: false, error: 'Valid non-negative settlement amount is required.' });
-    }
-
-    const result = await processProposalSettlement({
-      proposalId: id,
-      settlementAmount,
-      remarks,
-      userProfile: req.profile,
-      dbClient: req.supabase || supabaseAdmin
-    });
-
-    return res.json(result);
-  } catch (err) {
-    console.error('Error settling proposal:', err);
-    return res.status(400).json({ success: false, error: err.message || 'Error processing settlement.' });
-  }
-};
-
-// Register routes for Accept, Reject, and Settle
+// Register routes for Accept and Reject
 // Supports:
 // 1. POST /api/proposals/:id/accept
 // 2. POST /api/proposals/accept (with proposalId in body)
@@ -879,10 +888,6 @@ router.post(/^\/(.+)\/approve$/, authenticateUser, requireAdmin, handleAcceptPro
 router.post('/reject', authenticateUser, requireAdmin, handleRejectProposal);
 router.post('/:id/reject', authenticateUser, requireAdmin, handleRejectProposal);
 router.post(/^\/(.+)\/reject$/, authenticateUser, requireAdmin, handleRejectProposal);
-
-router.post('/settle', authenticateUser, requireAdminOrHod, handleSettleProposal);
-router.post('/:id/settle', authenticateUser, requireAdminOrHod, handleSettleProposal);
-router.post(/^\/(.+)\/settle$/, authenticateUser, requireAdminOrHod, handleSettleProposal);
 
 // PATCH /api/proposals/:id/status - Status update with strict role-based authorization
 const handlePatchStatus = async (req, res) => {
@@ -989,7 +994,7 @@ const handlePatchStatus = async (req, res) => {
     });
   } catch (err) {
     console.error('Error updating proposal status:', err);
-    return res.status(400).json({ success: false, error: err.message || 'Server error updating proposal status.' });
+    return res.status(err.status || 400).json({ success: false, error: err.message || 'Server error updating proposal status.' });
   }
 };
 

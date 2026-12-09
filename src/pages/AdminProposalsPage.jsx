@@ -11,13 +11,11 @@ import {
   AlertCircle,
   Eye,
   Filter,
-  CreditCard,
   Clock,
   Check,
   Receipt,
   AlertTriangle,
   FileSpreadsheet,
-  RotateCcw,
   Loader2
 } from 'lucide-react';
 
@@ -26,11 +24,10 @@ export const AdminProposalsPage = () => {
   const {
     proposals,
     categories,
+    transactions,
     activeAcademicYear,
     acceptProposal,
     rejectProposal,
-    settleProposal,
-    reopenSettlement,
     facultyList,
     showToast,
     loading
@@ -42,19 +39,6 @@ export const AdminProposalsPage = () => {
   const [adminRemarks, setAdminRemarks] = useState('');
   const [actionLoadingId, setActionLoadingId] = useState(null);
 
-  // Settlement Modal State (Finalize or Review)
-  const [settlingProposal, setSettlingProposal] = useState(null);
-  const [settlementAmountInput, setSettlementAmountInput] = useState('');
-  const [settlementRemarksInput, setSettlementRemarksInput] = useState('');
-  const [settleSubmitting, setSettleSubmitting] = useState(false);
-  const [settleError, setSettleError] = useState('');
-
-  // Reopen Modal State
-  const [reopeningProposal, setReopeningProposal] = useState(null);
-  const [reopenRemarksInput, setReopenRemarksInput] = useState('');
-  const [reopenSubmitting, setReopenSubmitting] = useState(false);
-  const [reopenError, setReopenError] = useState('');
-
   // Active academic year label
   const ayLabel = activeAcademicYear
     ? (activeAcademicYear.name || activeAcademicYear.academicYear || `${activeAcademicYear.startYear} - ${activeAcademicYear.endYear}`)
@@ -63,23 +47,6 @@ export const AdminProposalsPage = () => {
   const handleOpenReview = (prop) => {
     setSelectedProposal(prop);
     setAdminRemarks(prop.adminRemarks || '');
-  };
-
-  const handleOpenSettlement = (prop) => {
-    setSettlingProposal(prop);
-    // If faculty previously submitted actual amount, pre-populate that; otherwise original amount
-    const prefill = prop.settlementAmount !== null && prop.settlementAmount !== undefined
-      ? String(prop.settlementAmount)
-      : String(prop.amount || '');
-    setSettlementAmountInput(prefill);
-    setSettlementRemarksInput(prop.settlementRemarks || '');
-    setSettleError('');
-  };
-
-  const handleOpenReopen = (prop) => {
-    setReopeningProposal(prop);
-    setReopenRemarksInput('');
-    setReopenError('');
   };
 
   const handleAccept = async (prop) => {
@@ -110,70 +77,16 @@ export const AdminProposalsPage = () => {
     }
   };
 
-  const handleFinalizeSettlement = async (e) => {
-    e.preventDefault();
-    if (!isAdmin || !settlingProposal) return;
-
-    const parsed = Number(settlementAmountInput);
-    if (isNaN(parsed) || parsed < 0) {
-      setSettleError('Please enter a valid non-negative settlement amount.');
-      return;
-    }
-
-    setSettleSubmitting(true);
-    setSettleError('');
-    try {
-      const res = await settleProposal(settlingProposal.dbId || settlingProposal.id, {
-        settlementAmount: parsed,
-        remarks: settlementRemarksInput
-      });
-
-      if (res?.success) {
-        setSettlingProposal(null);
-        if (selectedProposal && (selectedProposal.dbId === settlingProposal.dbId || selectedProposal.id === settlingProposal.id)) {
-          setSelectedProposal(null);
-        }
-      } else if (res?.error) {
-        setSettleError(res.error);
-      }
-    } catch (err) {
-      setSettleError(err.message || 'Error processing settlement.');
-    } finally {
-      setSettleSubmitting(false);
-    }
-  };
-
-  const handleConfirmReopen = async (e) => {
-    e.preventDefault();
-    if (!isAdmin || !reopeningProposal) return;
-
-    setReopenSubmitting(true);
-    setReopenError('');
-    try {
-      const res = await reopenSettlement(reopeningProposal.dbId || reopeningProposal.id, reopenRemarksInput);
-      if (res?.success) {
-        setReopeningProposal(null);
-        if (selectedProposal && (selectedProposal.dbId === reopeningProposal.dbId || selectedProposal.id === reopeningProposal.id)) {
-          setSelectedProposal(null);
-        }
-      } else if (res?.error) {
-        setReopenError(res.error);
-      }
-    } catch (err) {
-      setReopenError(err.message || 'Error reopening settlement.');
-    } finally {
-      setReopenSubmitting(false);
-    }
-  };
-
   // Filter proposals
   const filteredProposals = proposals.filter((p) => {
     if (filterStatus === 'All') return true;
 
     const normStatus = (p.status || '').toLowerCase();
     const normSettlement = (p.settlementStatus || p.settlement_status || '').toLowerCase();
-    const isSettled = normSettlement === 'settled';
-    const isPendingSettlement = normSettlement === 'pending_settlement';
+    const workflowStatus = p.settlementWorkflowStatus;
+    const isSettled = workflowStatus === 'Accepted' || normSettlement === 'settled';
+    const isPendingSettlement =
+      workflowStatus === 'Pending Admin Review' || normSettlement === 'pending_settlement';
 
     if (filterStatus === 'Pending') {
       return normStatus === 'pending' || normStatus === 'under review';
@@ -181,7 +94,7 @@ export const AdminProposalsPage = () => {
     if (filterStatus === 'Accepted') {
       return (normStatus === 'accepted' || normStatus === 'approved') && !isSettled;
     }
-    if (filterStatus === 'Settlement Review') {
+    if (filterStatus === 'Pending Admin Review' || filterStatus === 'Settlement Review') {
       return isPendingSettlement;
     }
     if (filterStatus === 'Settled') {
@@ -193,17 +106,6 @@ export const AdminProposalsPage = () => {
     return p.status === filterStatus;
   });
 
-  // Calculate settlement variance preview
-  const prevDeductionForSettling = settlingProposal
-    ? (settlingProposal.settlementStatus === 'settled' && settlingProposal.settlementAmount !== null
-      ? Number(settlingProposal.settlementAmount)
-      : Number(settlingProposal.approvedAmount ?? settlingProposal.amount ?? 0))
-    : 0;
-  const currentSettlementInputVal = Number(settlementAmountInput || 0);
-  const settlementDiff = !isNaN(currentSettlementInputVal)
-    ? currentSettlementInputVal - prevDeductionForSettling
-    : 0;
-
 
   // ---------------------------------------------------------------------------
   // Category Budget Calculation for Proposal Details Modal
@@ -211,58 +113,88 @@ export const AdminProposalsPage = () => {
   const modalCategoryBudget = useMemo(() => {
     if (!selectedProposal) return null;
 
-    const catObj = (categories || []).find(c =>
-      c.id === selectedProposal.categoryId ||
-      (c.name && selectedProposal.category && c.name.trim().toLowerCase() === selectedProposal.category.trim().toLowerCase())
-    );
+    const targetAyId = selectedProposal.academicYearId || activeAcademicYear?.id;
+    const catSource =
+      categories && categories.length > 0
+        ? categories
+        : (activeAcademicYear?.categories || []);
+
+    const catObj = catSource.find((c) => {
+      const catMatchesAy = !targetAyId || !c.academic_year_id || c.academic_year_id === targetAyId;
+      if (!catMatchesAy) return false;
+      return (
+        c.id === selectedProposal.categoryId ||
+        (c.name && selectedProposal.category && c.name.trim().toLowerCase() === selectedProposal.category.trim().toLowerCase())
+      );
+    });
 
     const totalAllocated = Number(catObj?.allocated_amount || catObj?.allocatedAmount || catObj?.budget || 0);
 
-    // Proposals under this category
-    const catProposals = proposals.filter(p =>
-      p.categoryId === catObj?.id ||
-      (p.category && selectedProposal.category && p.category.trim().toLowerCase() === selectedProposal.category.trim().toLowerCase())
-    );
+    // Filter proposals belonging to the same academic year and category (prevents cross-year contamination)
+    const catProposals = proposals.filter((p) => {
+      const matchesAy = !targetAyId || !p.academicYearId || p.academicYearId === targetAyId;
+      if (!matchesAy) return false;
+      return (
+        (catObj?.id && p.categoryId === catObj.id) ||
+        (p.category && selectedProposal.category && p.category.trim().toLowerCase() === selectedProposal.category.trim().toLowerCase())
+      );
+    });
+
+    const isProposalSettled = (p) =>
+      p.settlementWorkflowStatus === 'Accepted' || (p.settlementStatus || '').toLowerCase() === 'settled';
 
     const isThisProposalAccepted = ['accepted', 'approved'].includes((selectedProposal.status || '').toLowerCase());
-    const isThisProposalSettled = (selectedProposal.settlementStatus || '').toLowerCase() === 'settled';
+    const isThisProposalSettled = isProposalSettled(selectedProposal);
 
     // Amount reserved for OTHER accepted proposals awaiting settlement (excluding this proposal)
-    const otherAcceptedAwaitingSettlement = catProposals.filter(p => {
+    const otherAcceptedAwaitingSettlement = catProposals.filter((p) => {
       const isThis = (p.id === selectedProposal.id || p.dbId === selectedProposal.dbId || p.proposalNumber === selectedProposal.proposalNumber);
       if (isThis) return false;
       const norm = (p.status || '').toLowerCase();
       const isAcc = norm === 'accepted' || norm === 'approved';
-      const isSet = (p.settlementStatus || '').toLowerCase() === 'settled';
-      return isAcc && !isSet;
+      return isAcc && !isProposalSettled(p);
     });
 
     const reservedAmount = otherAcceptedAwaitingSettlement.reduce(
-      (sum, p) => sum + Number(p.amount || p.approvedAmount || 0),
+      (sum, p) => sum + Number(p.approvedAmount ?? p.amount ?? 0),
       0
     );
 
-    // Actual expenditure from finalized settlements
-    const finalizedSettlements = catProposals.filter(p => {
+    // Actual expenditure from accepted settlements + standalone category transactions (proposal_id IS NULL)
+    const finalizedSettlements = catProposals.filter((p) => {
       const isThis = (p.id === selectedProposal.id || p.dbId === selectedProposal.dbId || p.proposalNumber === selectedProposal.proposalNumber);
       if (isThis && !isThisProposalSettled) return false;
-      return (p.settlementStatus || '').toLowerCase() === 'settled';
+      return isProposalSettled(p);
     });
 
-    const actualExpenditure = finalizedSettlements.reduce(
-      (sum, p) => sum + Number(p.settlementAmount ?? p.amount ?? 0),
+    const proposalActualExpenditure = finalizedSettlements.reduce(
+      (sum, p) => sum + Number(p.settlementActualAmount ?? p.settlementAmount ?? p.amount ?? 0),
       0
     );
 
-    // Remaining available budget before accepting this proposal
-    // Remaining Budget = Total Category Budget − Reserved Amount − Actual Expenditure
-    const availableBeforeThis = Math.max(0, totalAllocated - reservedAmount - actualExpenditure);
+    const resolvedCategoryId = catObj?.id || selectedProposal.categoryId;
+    const standaloneExpenditure = resolvedCategoryId
+      ? (transactions || []).reduce((sum, t) => {
+          const st = String(t.status || '').toLowerCase();
+          if (!t.proposalId && t.categoryId === resolvedCategoryId && (st === 'approved' || st === 'settled')) {
+            return sum + Number(t.amount || 0);
+          }
+          return sum;
+        }, 0)
+      : 0;
+
+    const actualExpenditure = proposalActualExpenditure + standaloneExpenditure;
+
+    // Remaining available budget before accepting this proposal (allow negative when overspent)
+    // Remaining Budget = Total Category Budget - Reserved Amount - Actual Expenditure
+    const availableBeforeThis = totalAllocated - reservedAmount - actualExpenditure;
 
     // Remaining budget taking into account this proposal if accepted
-    const remainingBudget = Math.max(
-      0,
-      totalAllocated - reservedAmount - actualExpenditure - (isThisProposalAccepted && !isThisProposalSettled ? Number(selectedProposal.amount || 0) : 0)
-    );
+    const remainingBudget =
+      totalAllocated -
+      reservedAmount -
+      actualExpenditure -
+      (isThisProposalAccepted && !isThisProposalSettled ? Number(selectedProposal.amount || 0) : 0);
 
     const proposedAmt = Number(selectedProposal.amount || 0);
     const isInsufficient = !isThisProposalAccepted && proposedAmt > availableBeforeThis;
@@ -279,7 +211,7 @@ export const AdminProposalsPage = () => {
       isInsufficient,
       isThisProposalAccepted
     };
-  }, [selectedProposal, categories, proposals]);
+  }, [selectedProposal, categories, activeAcademicYear, proposals, transactions]);
 
   const handleDownloadExcel = async () => {
     if (isExporting) return;
@@ -314,7 +246,7 @@ export const AdminProposalsPage = () => {
             </h1>
             <p style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 4, marginBottom: 0 }}>
               {isAdmin
-                ? 'Review, accept, and reject department proposals, evaluate category allocations, and finalize post-activity settlements.'
+                ? 'Review, accept, and reject department proposals and evaluate category allocations. Post-activity settlements are handled in Settlements.'
                 : 'Review department funding proposals submitted by faculty members.'}
             </p>
           </div>
@@ -336,7 +268,7 @@ export const AdminProposalsPage = () => {
                   cursor: isExporting ? 'not-allowed' : 'pointer',
                   opacity: isExporting ? 0.7 : 1
                 }}
-                title="Download complete proposals and settlements report in official 9-column Excel format"
+                title="Download complete proposals and settlements report in Excel format"
               >
                 {isExporting ? <Loader2 size={15} className="animate-spin" /> : <FileSpreadsheet size={15} />}
                 <span>{isExporting ? 'Exporting...' : 'Download Excel'}</span>
@@ -373,7 +305,7 @@ export const AdminProposalsPage = () => {
             <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-heading)', display: 'flex', alignItems: 'center', gap: 5 }}>
               <Filter size={14} style={{ color: 'var(--slate-500)' }} /> Filter:
             </span>
-            {['All', 'Pending', 'Accepted', 'Settlement Review', 'Settled', 'Rejected'].map((st) => (
+            {['All', 'Pending', 'Accepted', 'Pending Admin Review', 'Settled', 'Rejected'].map((st) => (
               <button
                 key={st}
                 onClick={() => setFilterStatus(st)}
@@ -424,12 +356,14 @@ export const AdminProposalsPage = () => {
                   filteredProposals.map((prop) => {
                     const normStatus = (prop.status || '').toLowerCase();
                     const isAwaitingApproval = normStatus === 'pending' || normStatus === 'under review';
-                    const isAccepted = normStatus === 'accepted' || normStatus === 'approved';
                     const isRejected = normStatus === 'rejected';
 
+                    const workflowStatus = prop.settlementWorkflowStatus;
                     const normSettlement = String(prop.settlementStatus || prop.settlement_status || '').toLowerCase();
-                    const isSettled = normSettlement === 'settled';
-                    const isPendingSettlement = normSettlement === 'pending_settlement';
+                    const isSettled = workflowStatus === 'Accepted' || normSettlement === 'settled';
+                    const isPendingSettlement =
+                      workflowStatus === 'Pending Admin Review' || normSettlement === 'pending_settlement';
+                    const displaySettlementAmt = prop.settlementActualAmount ?? prop.settlementAmount;
 
                     const propId = prop.dbId || prop.id;
                     const isRowBusy = actionLoadingId === propId;
@@ -454,23 +388,23 @@ export const AdminProposalsPage = () => {
                           ₹{Number(prop.amount).toLocaleString('en-IN')}
                         </td>
                         <td style={{ textAlign: 'right' }}>
-                          {isSettled ? (
+                          {isSettled && displaySettlementAmt != null ? (
                             <div>
                               <span style={{ fontWeight: 700, color: '#0369A1' }}>
-                                ₹{Number(prop.settlementAmount).toLocaleString('en-IN')}
+                                ₹{Number(displaySettlementAmt).toLocaleString('en-IN')}
                               </span>
-                              {prop.settlementAmount !== prop.amount && (
-                                <div style={{ fontSize: 10.5, color: prop.settlementAmount < prop.amount ? 'var(--success-text)' : 'var(--danger-text)', fontWeight: 600 }}>
-                                  {prop.settlementAmount < prop.amount
-                                    ? `-₹${(prop.amount - prop.settlementAmount).toLocaleString('en-IN')}`
-                                    : `+₹${(prop.settlementAmount - prop.amount).toLocaleString('en-IN')}`}
+                              {Number(displaySettlementAmt) !== Number(prop.amount) && (
+                                <div style={{ fontSize: 10.5, color: Number(displaySettlementAmt) < Number(prop.amount) ? 'var(--success-text)' : 'var(--danger-text)', fontWeight: 600 }}>
+                                  {Number(displaySettlementAmt) < Number(prop.amount)
+                                    ? `-₹${(Number(prop.amount) - Number(displaySettlementAmt)).toLocaleString('en-IN')}`
+                                    : `+₹${(Number(displaySettlementAmt) - Number(prop.amount)).toLocaleString('en-IN')}`}
                                 </div>
                               )}
                             </div>
-                          ) : isPendingSettlement ? (
+                          ) : isPendingSettlement && displaySettlementAmt != null ? (
                             <div>
                               <span style={{ fontWeight: 700, color: '#92400E' }}>
-                                ₹{Number(prop.settlementAmount || 0).toLocaleString('en-IN')}
+                                ₹{Number(displaySettlementAmt).toLocaleString('en-IN')}
                               </span>
                               <div style={{ fontSize: 10.5, color: '#92400E', fontWeight: 600 }}>
                                 Submitted by Faculty
@@ -493,11 +427,11 @@ export const AdminProposalsPage = () => {
                         <td>
                           {isSettled ? (
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11, fontWeight: 700, color: '#0369A1', backgroundColor: '#E0F2FE', padding: '2px 7px', borderRadius: 3, width: 'fit-content' }}>
-                              <Check size={11} /> Settled
+                              <Check size={11} /> Accepted
                             </span>
                           ) : isPendingSettlement ? (
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11, fontWeight: 700, color: '#92400E', backgroundColor: '#FEF3C7', padding: '2px 7px', borderRadius: 3, width: 'fit-content' }}>
-                              <Receipt size={11} /> Review Pending
+                              <Receipt size={11} /> Pending Admin Review
                             </span>
                           ) : (
                             <span style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 500 }}>
@@ -557,55 +491,7 @@ export const AdminProposalsPage = () => {
                               </>
                             )}
 
-                            {/* Settle / Review Settlement Action for accepted proposals */}
-                            {isAccepted && isAdmin && (
-                              <button
-                                onClick={() => handleOpenSettlement(prop)}
-                                style={{
-                                  padding: '4px 8px',
-                                  borderRadius: 'var(--radius-sm)',
-                                  backgroundColor: isPendingSettlement ? '#FEF3C7' : isSettled ? 'var(--bg-surface)' : '#F0F9FF',
-                                  color: isPendingSettlement ? '#92400E' : isSettled ? 'var(--text-body)' : '#0369A1',
-                                  border: isPendingSettlement ? '1px solid #FDE68A' : isSettled ? '1px solid var(--border)' : '1px solid #BAE6FD',
-                                  fontWeight: 600,
-                                  fontSize: 11.5,
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: 3,
-                                  cursor: 'pointer'
-                                }}
-                                title={isPendingSettlement ? 'Review faculty settlement submission' : (isSettled ? 'Edit finalized settlement amount' : 'Record actual settlement expense')}
-                              >
-                                <Receipt size={12} />
-                                <span>{isPendingSettlement ? 'Review Settlement' : (isSettled ? 'Edit Settlement' : 'Settle')}</span>
-                              </button>
-                            )}
-
-                            {/* Reopen Action for settled / pending settlement */}
-                            {isAdmin && (isSettled || isPendingSettlement) && (
-                              <button
-                                onClick={() => handleOpenReopen(prop)}
-                                style={{
-                                  padding: '4px 8px',
-                                  borderRadius: 'var(--radius-sm)',
-                                  backgroundColor: 'var(--bg-surface)',
-                                  color: 'var(--slate-700)',
-                                  border: '1px solid var(--border)',
-                                  fontWeight: 600,
-                                  fontSize: 11.5,
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: 3,
-                                  cursor: 'pointer'
-                                }}
-                                title="Reopen settlement for faculty to correct or resubmit"
-                              >
-                                <RotateCcw size={11} />
-                                <span>Reopen</span>
-                              </button>
-                            )}
-
-                            {/* View Details Button */}
+                            {/* View Details Button (settlement review/acceptance is exclusively in Settlements page) */}
                             <button
                               onClick={() => handleOpenReview(prop)}
                               style={{
@@ -760,23 +646,54 @@ export const AdminProposalsPage = () => {
                     </span>
                   </div>
 
-                  {(selectedProposal.settlementStatus === 'settled' || selectedProposal.settlementStatus === 'pending_settlement') && (
+                  {(selectedProposal.settlementWorkflowStatus ||
+                    selectedProposal.settlementStatus === 'settled' ||
+                    selectedProposal.settlementStatus === 'pending_settlement') && (
                     <div>
-                      <span style={{ fontSize: 11, color: selectedProposal.settlementStatus === 'settled' ? '#0369A1' : '#92400E', textTransform: 'uppercase', fontWeight: 700 }}>
-                        {selectedProposal.settlementStatus === 'settled' ? 'Finalized Settlement' : 'Submitted Settlement Amount'}
+                      <span
+                        style={{
+                          fontSize: 11,
+                          color:
+                            selectedProposal.settlementWorkflowStatus === 'Accepted' || selectedProposal.settlementStatus === 'settled'
+                              ? '#0369A1'
+                              : '#92400E',
+                          textTransform: 'uppercase',
+                          fontWeight: 700
+                        }}
+                      >
+                        {selectedProposal.settlementWorkflowStatus === 'Accepted' || selectedProposal.settlementStatus === 'settled'
+                          ? 'Accepted Settlement'
+                          : 'Submitted Settlement (Pending Review)'}
                       </span>
-                      <p style={{ fontSize: 18, fontWeight: 800, color: selectedProposal.settlementStatus === 'settled' ? '#0369A1' : '#92400E', marginTop: 2 }}>
-                        ₹{Number(selectedProposal.settlementAmount || 0).toLocaleString('en-IN')}
+                      <p
+                        style={{
+                          fontSize: 18,
+                          fontWeight: 800,
+                          color:
+                            selectedProposal.settlementWorkflowStatus === 'Accepted' || selectedProposal.settlementStatus === 'settled'
+                              ? '#0369A1'
+                              : '#92400E',
+                          marginTop: 2
+                        }}
+                      >
+                        ₹{Number(selectedProposal.settlementActualAmount ?? selectedProposal.settlementAmount ?? 0).toLocaleString('en-IN')}
                       </p>
-                      <span style={{ fontSize: 10.5, color: selectedProposal.settlementStatus === 'settled' ? 'var(--success-text)' : '#92400E', fontWeight: 600 }}>
-                        {selectedProposal.settlementStatus === 'settled'
-                          ? (selectedProposal.settlementAmount < selectedProposal.amount
-                            ? `₹${(selectedProposal.amount - selectedProposal.settlementAmount).toLocaleString('en-IN')} credited back to category`
-                            : selectedProposal.settlementAmount > selectedProposal.amount
-                              ? `₹${(selectedProposal.settlementAmount - selectedProposal.amount).toLocaleString('en-IN')} additional deducted`
-                              : 'Exact match with proposed amount')
-                          : 'Awaiting administrator finalization'}
-                      </span>
+                      {(() => {
+                        const actualAmt = Number(selectedProposal.settlementActualAmount ?? selectedProposal.settlementAmount ?? 0);
+                        const origAmt = Number(selectedProposal.amount || 0);
+                        const accepted = selectedProposal.settlementWorkflowStatus === 'Accepted' || selectedProposal.settlementStatus === 'settled';
+                        return (
+                          <span style={{ fontSize: 10.5, color: accepted ? 'var(--success-text)' : '#92400E', fontWeight: 600 }}>
+                            {accepted
+                              ? actualAmt < origAmt
+                                ? `₹${(origAmt - actualAmt).toLocaleString('en-IN')} credited back to category`
+                                : actualAmt > origAmt
+                                  ? `₹${(actualAmt - origAmt).toLocaleString('en-IN')} additional deducted`
+                                  : 'Exact match with proposed amount'
+                              : 'Review & accept in Admin Settlements'}
+                          </span>
+                        );
+                      })()}
                     </div>
                   )}
                 </div>
@@ -833,8 +750,10 @@ export const AdminProposalsPage = () => {
                         <span style={{ fontSize: 10.5, color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase' }}>
                           Remaining Available Category Budget
                         </span>
-                        <div style={{ fontSize: 14, fontWeight: 800, color: modalCategoryBudget.remainingBudget > 0 ? 'var(--success-text)' : 'var(--danger-text)', marginTop: 2 }}>
-                          ₹{modalCategoryBudget.remainingBudget.toLocaleString('en-IN')}
+                        <div style={{ fontSize: 14, fontWeight: 800, color: modalCategoryBudget.remainingBudget >= 0 ? 'var(--success-text)' : 'var(--danger-text)', marginTop: 2 }}>
+                          {modalCategoryBudget.remainingBudget < 0
+                            ? `-₹${Math.abs(modalCategoryBudget.remainingBudget).toLocaleString('en-IN')}`
+                            : `₹${modalCategoryBudget.remainingBudget.toLocaleString('en-IN')}`}
                         </div>
                         <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>
                           Total - Reserved - Actual
@@ -850,7 +769,13 @@ export const AdminProposalsPage = () => {
                           <span>Warning: Insufficient Available Category Budget!</span>
                         </div>
                         <p style={{ margin: '4px 0 0 0', lineHeight: 1.4 }}>
-                          Available category budget is <strong>₹{modalCategoryBudget.availableBeforeThis.toLocaleString('en-IN')}</strong>, but this proposal requires <strong>₹{Number(selectedProposal.amount).toLocaleString('en-IN')}</strong>. Approving this proposal will result in a category budget deficit of ₹{(Number(selectedProposal.amount) - modalCategoryBudget.availableBeforeThis).toLocaleString('en-IN')}.
+                          Available category budget is{' '}
+                          <strong>
+                            {modalCategoryBudget.availableBeforeThis < 0
+                              ? `-₹${Math.abs(modalCategoryBudget.availableBeforeThis).toLocaleString('en-IN')}`
+                              : `₹${modalCategoryBudget.availableBeforeThis.toLocaleString('en-IN')}`}
+                          </strong>
+                          , but this proposal requires <strong>₹{Number(selectedProposal.amount).toLocaleString('en-IN')}</strong>. Approving this proposal will result in a category budget deficit of ₹{(Number(selectedProposal.amount) - modalCategoryBudget.availableBeforeThis).toLocaleString('en-IN')}.
                         </p>
                       </div>
                     )}
@@ -942,57 +867,6 @@ export const AdminProposalsPage = () => {
                   </div>
                 )}
 
-                {/* Option to Settle / Reopen if accepted */}
-                {isAdmin && ['accepted', 'approved'].includes((selectedProposal.status || '').toLowerCase()) && (
-                  <div style={{ marginTop: 6, paddingTop: 12, borderTop: '1px solid var(--border)', display: 'flex', gap: 10 }}>
-                    <button
-                      onClick={() => handleOpenSettlement(selectedProposal)}
-                      style={{
-                        flex: 2,
-                        padding: '9px 12px',
-                        borderRadius: 'var(--radius-sm)',
-                        fontWeight: 700,
-                        fontSize: 13,
-                        cursor: 'pointer',
-                        border: '1px solid #BAE6FD',
-                        backgroundColor: '#F0F9FF',
-                        color: '#0369A1',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: 6
-                      }}
-                    >
-                      <Receipt size={15} />
-                      <span>{selectedProposal.settlementStatus === 'settled' ? 'Edit Finalized Settlement' : (selectedProposal.settlementStatus === 'pending_settlement' ? 'Review & Approve Settlement' : 'Finalize Settlement Amount')}</span>
-                    </button>
-
-                    {(selectedProposal.settlementStatus === 'settled' || selectedProposal.settlementStatus === 'pending_settlement') && (
-                      <button
-                        onClick={() => handleOpenReopen(selectedProposal)}
-                        style={{
-                          flex: 1,
-                          padding: '9px 12px',
-                          borderRadius: 'var(--radius-sm)',
-                          fontWeight: 600,
-                          fontSize: 13,
-                          cursor: 'pointer',
-                          border: '1px solid var(--border)',
-                          backgroundColor: 'var(--bg-surface)',
-                          color: 'var(--slate-700)',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: 6
-                        }}
-                        title="Reopen settlement for faculty revision"
-                      >
-                        <RotateCcw size={14} />
-                        <span>Reopen</span>
-                      </button>
-                    )}
-                  </div>
-                )}
               </div>
 
               <button
@@ -1016,280 +890,6 @@ export const AdminProposalsPage = () => {
           </div>
         )}
 
-        {/* ---------------------------------------------------------------------- */}
-        {/* 4. SETTLEMENT MODAL (APPROVE / FINALIZE SETTLEMENT) */}
-        {/* ---------------------------------------------------------------------- */}
-        {settlingProposal && (
-          <div
-            onClick={() => setSettlingProposal(null)}
-            className="cbm-modal-backdrop"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="cbm-modal-content"
-              style={{ maxWidth: 520 }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, paddingBottom: 8, borderBottom: '1px solid var(--border)' }}>
-                <div>
-                  <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--gold-text)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                    Activity Financial Settlement
-                  </span>
-                  <h2 style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-heading)', marginTop: 2, margin: 0 }}>
-                    {settlingProposal.proposalNumber || settlingProposal.proposalId}
-                  </h2>
-                </div>
-                <Badge status={settlingProposal.status} />
-              </div>
-
-              <form onSubmit={handleFinalizeSettlement} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div style={{ backgroundColor: 'var(--slate-50)', padding: 12, borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)' }}>
-                  <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-heading)' }}>
-                    {settlingProposal.title}
-                  </div>
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-                    Category: <strong>{settlingProposal.category}</strong> • Academic Year: <strong>{settlingProposal.academicYear}</strong>
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border-subtle)' }}>
-                    <div>
-                      <span style={{ fontSize: 10.5, color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Original Proposed Amount</span>
-                      <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-heading)' }}>
-                        ₹{Number(settlingProposal.amount).toLocaleString('en-IN')}
-                      </div>
-                    </div>
-                    <div>
-                      <span style={{ fontSize: 10.5, color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Currently Deducted</span>
-                      <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--gold-text)' }}>
-                        ₹{prevDeductionForSettling.toLocaleString('en-IN')}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="cbm-label" htmlFor="settlement-amount-field" style={{ fontWeight: 700 }}>
-                    Actual Settlement Amount (INR) *
-                  </label>
-                  <div style={{ position: 'relative' }}>
-                    <span style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', fontWeight: 700, color: 'var(--slate-400)' }}>
-                      ₹
-                    </span>
-                    <input
-                      id="settlement-amount-field"
-                      type="number"
-                      min="0"
-                      step="any"
-                      required
-                      placeholder="0.00"
-                      value={settlementAmountInput}
-                      onChange={(e) => setSettlementAmountInput(e.target.value)}
-                      className="cbm-input"
-                      style={{ paddingLeft: 28, fontSize: 15, fontWeight: 700 }}
-                    />
-                  </div>
-                  <span style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4, display: 'block' }}>
-                    This actual settlement replaces the reserved provisional ₹{prevDeductionForSettling.toLocaleString('en-IN')} deduction.
-                  </span>
-                </div>
-
-                {!isNaN(currentSettlementInputVal) && currentSettlementInputVal >= 0 && (
-                  <div
-                    style={{
-                      padding: 10,
-                      borderRadius: 'var(--radius-sm)',
-                      backgroundColor: settlementDiff < 0 ? 'var(--success-bg)' : settlementDiff > 0 ? '#FFFBEB' : 'var(--slate-100)',
-                      border: settlementDiff < 0 ? '1px solid var(--success-border)' : settlementDiff > 0 ? '1px solid #FDE68A' : '1px solid var(--border)',
-                      fontSize: 12,
-                      color: settlementDiff < 0 ? 'var(--success-text)' : settlementDiff > 0 ? '#92400E' : 'var(--slate-700)'
-                    }}
-                  >
-                    <div style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <CreditCard size={14} />
-                      <span>Budget Adjustment Preview:</span>
-                    </div>
-                    <div style={{ marginTop: 4 }}>
-                      {settlementDiff < 0 ? (
-                        <span>
-                          <strong>₹{Math.abs(settlementDiff).toLocaleString('en-IN')}</strong> will be <strong>credited back</strong> to the category and available budget.
-                        </span>
-                      ) : settlementDiff > 0 ? (
-                        <span>
-                          An additional <strong>₹{settlementDiff.toLocaleString('en-IN')}</strong> will be deducted from the available category budget.
-                        </span>
-                      ) : (
-                        <span>Settlement amount exactly equals the reserved deduction. No net change to budget.</span>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                <div>
-                  <label className="cbm-label" htmlFor="settlement-remarks-field">
-                    Settlement Notes &amp; Invoice / Voucher References
-                  </label>
-                  <textarea
-                    id="settlement-remarks-field"
-                    rows={2}
-                    className="cbm-input"
-                    placeholder="Enter voucher numbers, vendor bills, audit notes, or refund justifications..."
-                    value={settlementRemarksInput}
-                    onChange={(e) => setSettlementRemarksInput(e.target.value)}
-                    style={{ height: 'auto', padding: '8px 10px', fontSize: 12.5 }}
-                  />
-                </div>
-
-                {settleError && (
-                  <div style={{ padding: 10, backgroundColor: 'var(--danger-bg)', border: '1px solid var(--danger-border)', borderRadius: 'var(--radius-sm)', color: 'var(--danger-text)', fontSize: 12.5 }}>
-                    {settleError}
-                  </div>
-                )}
-
-                <div style={{ display: 'flex', gap: 10, marginTop: 6, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
-                  <button
-                    type="button"
-                    onClick={() => setSettlingProposal(null)}
-                    style={{
-                      flex: 1,
-                      padding: '9px 12px',
-                      borderRadius: 'var(--radius-sm)',
-                      backgroundColor: 'var(--bg-surface)',
-                      color: 'var(--text-body)',
-                      border: '1px solid var(--border)',
-                      fontWeight: 600,
-                      fontSize: 13,
-                      cursor: 'pointer'
-                    }}
-                  >
-                    Cancel
-                  </button>
-
-                  <button
-                    type="submit"
-                    disabled={settleSubmitting}
-                    style={{
-                      flex: 2,
-                      padding: '9px 12px',
-                      borderRadius: 'var(--radius-sm)',
-                      backgroundColor: 'var(--primary)',
-                      color: '#FFFFFF',
-                      border: 'none',
-                      fontWeight: 700,
-                      fontSize: 13,
-                      cursor: settleSubmitting ? 'not-allowed' : 'pointer',
-                      opacity: settleSubmitting ? 0.7 : 1,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: 6
-                    }}
-                  >
-                    <Check size={15} />
-                    <span>{settleSubmitting ? 'Finalizing...' : 'Finalize Settlement'}</span>
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
-
-        {/* ---------------------------------------------------------------------- */}
-        {/* 5. REOPEN SETTLEMENT MODAL */}
-        {/* ---------------------------------------------------------------------- */}
-        {reopeningProposal && (
-          <div
-            onClick={() => setReopeningProposal(null)}
-            className="cbm-modal-backdrop"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="cbm-modal-content"
-              style={{ maxWidth: 480 }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, paddingBottom: 10, borderBottom: '1px solid var(--border)' }}>
-                <div>
-                  <span style={{ fontSize: 11, fontWeight: 700, color: '#92400E', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                    Reopen Settlement
-                  </span>
-                  <h2 style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-heading)', marginTop: 2 }}>
-                    {reopeningProposal.proposalNumber || reopeningProposal.proposalId}
-                  </h2>
-                </div>
-              </div>
-
-              <form onSubmit={handleConfirmReopen} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                <p style={{ fontSize: 13, color: 'var(--text-body)', margin: 0, lineHeight: 1.4 }}>
-                  Reopening this settlement will reset its status to <strong>Unsettled</strong> and restore category reservations, allowing faculty to edit and resubmit actual expenses.
-                </p>
-
-                <div>
-                  <label className="cbm-label" htmlFor="reopen-remarks-input">
-                    Reason for Reopening / Required Corrections:
-                  </label>
-                  <textarea
-                    id="reopen-remarks-input"
-                    rows={3}
-                    className="cbm-input"
-                    placeholder="Provide details on why this settlement is being reopened for correction..."
-                    value={reopenRemarksInput}
-                    onChange={(e) => setReopenRemarksInput(e.target.value)}
-                    style={{ height: 'auto', padding: '8px 10px', fontSize: 12.5 }}
-                    required
-                  />
-                </div>
-
-                {reopenError && (
-                  <div style={{ padding: 10, backgroundColor: 'var(--danger-bg)', border: '1px solid var(--danger-border)', borderRadius: 'var(--radius-sm)', color: 'var(--danger-text)', fontSize: 12.5 }}>
-                    {reopenError}
-                  </div>
-                )}
-
-                <div style={{ display: 'flex', gap: 10, marginTop: 6, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
-                  <button
-                    type="button"
-                    onClick={() => setReopeningProposal(null)}
-                    style={{
-                      flex: 1,
-                      padding: '9px 12px',
-                      borderRadius: 'var(--radius-sm)',
-                      backgroundColor: 'var(--bg-surface)',
-                      color: 'var(--text-body)',
-                      border: '1px solid var(--border)',
-                      fontWeight: 600,
-                      fontSize: 13,
-                      cursor: 'pointer'
-                    }}
-                  >
-                    Cancel
-                  </button>
-
-                  <button
-                    type="submit"
-                    disabled={reopenSubmitting}
-                    style={{
-                      flex: 2,
-                      padding: '9px 12px',
-                      borderRadius: 'var(--radius-sm)',
-                      backgroundColor: '#92400E',
-                      color: '#FFFFFF',
-                      border: 'none',
-                      fontWeight: 700,
-                      fontSize: 13,
-                      cursor: reopenSubmitting ? 'not-allowed' : 'pointer',
-                      opacity: reopenSubmitting ? 0.7 : 1,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: 6
-                    }}
-                  >
-                    <RotateCcw size={15} />
-                    <span>{reopenSubmitting ? 'Reopening...' : 'Confirm Reopen'}</span>
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
       </div>
     </DashboardLayout>
   );

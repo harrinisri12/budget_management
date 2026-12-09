@@ -1,4 +1,5 @@
 import React from 'react';
+import { useNavigate } from 'react-router-dom';
 import { DashboardLayout } from '../components/layout/DashboardLayout';
 import { TransactionTable } from '../components/dashboard/TransactionTable';
 import { useBudget } from '../context/BudgetContext';
@@ -8,11 +9,23 @@ import {
   CreditCard,
   Building,
   Activity,
-  Layers
+  Layers,
+  Receipt,
+  CheckCircle2,
+  AlertTriangle,
+  ArrowUpRight
 } from 'lucide-react';
 
+const formatCurrency = (val) => {
+  const num = Number(val || 0);
+  return num < 0
+    ? `-₹${Math.abs(num).toLocaleString('en-IN')}`
+    : `₹${num.toLocaleString('en-IN')}`;
+};
+
 export const DashboardPage = () => {
-  const { kpis, proposals, activeAcademicYear, categories } = useBudget();
+  const navigate = useNavigate();
+  const { kpis, proposals, settlements, transactions, activeAcademicYear, categories } = useBudget();
 
   // 1. TOTAL BUDGET: Active academic year real database budget
   const totalBudget = Number(activeAcademicYear?.budget ?? activeAcademicYear?.annualBudget ?? kpis.totalBudget ?? 0);
@@ -30,19 +43,52 @@ export const DashboardPage = () => {
   );
 
   const proposalDeductions = acceptedProposals.reduce((sum, p) => {
-    if (p.settlementStatus === 'settled' || p.settlement_status === 'settled') {
-      return sum + Number(p.settlementAmount ?? p.settlement_amount ?? 0);
+    if (p.settlementWorkflowStatus === 'Accepted' || p.settlementStatus === 'settled' || p.settlement_status === 'settled') {
+      return sum + Number(p.settlementActualAmount ?? p.settlementAmount ?? p.settlement_amount ?? 0);
     }
     return sum + Number(p.approvedAmount ?? p.approved_amount ?? p.amount ?? 0);
   }, 0);
 
-  const recordedCategorySpent = (activeAyCategories.length > 0 ? activeAyCategories : (categories || [])).reduce(
+  const effectiveCats = activeAyCategories.length > 0 ? activeAyCategories : (activeAcademicYear?.categories || categories || []);
+
+  const standaloneTransactionsByCategory = (transactions || []).reduce((acc, t) => {
+    const isApprovedOrSettled = ['approved', 'settled'].includes(String(t.status || '').toLowerCase());
+    if (!t.proposalId && t.categoryId && isApprovedOrSettled) {
+      acc[t.categoryId] = (acc[t.categoryId] || 0) + Number(t.amount || 0);
+    }
+    return acc;
+  }, {});
+
+  const activeYearStandaloneSpent = effectiveCats.reduce(
+    (sum, c) => sum + (standaloneTransactionsByCategory[c.id] || 0),
+    0
+  );
+
+  const recordedCategorySpent = effectiveCats.reduce(
     (sum, c) => sum + Number(c.spent_amount || c.spentAmount || c.spent || 0),
     0
   );
 
-  const totalEffectiveSpent = Math.max(recordedCategorySpent, proposalDeductions);
-  const remainingBalance = Math.max(0, totalBudget - totalEffectiveSpent);
+  const totalEffectiveSpent = Math.max(recordedCategorySpent, proposalDeductions + activeYearStandaloneSpent);
+  const remainingBalance = totalBudget - totalEffectiveSpent;
+
+  // Settlement overview metrics (do not count Pending Admin Review as actual expenditure)
+  const activeYearSettlements = (settlements || []).filter(
+    (s) => !activeAcademicYear || !s.academicYearId || s.academicYearId === activeAcademicYear.id
+  );
+  const pendingSettlementReviews = activeYearSettlements.filter(
+    (s) => s.status === 'Pending Admin Review'
+  );
+  const acceptedSettlements = activeYearSettlements.filter(
+    (s) => s.status === 'Accepted'
+  );
+  const totalActualSettlementExpenditure = acceptedSettlements.reduce(
+    (sum, s) => sum + Number(s.actualAmount ?? 0),
+    0
+  );
+  const overBudgetSettlementsCount = acceptedSettlements.filter(
+    (s) => Number(s.actualAmount ?? 0) > Number(s.approvedAmount ?? 0)
+  ).length;
 
   // 4. PENDING PROPOSALS: Count and sum of proposals awaiting evaluation
   const pendingProposals = activeYearProposals.filter(
@@ -61,10 +107,9 @@ export const DashboardPage = () => {
   // 5. CATEGORY BUDGET SUMMARY:
   // Remaining Budget = Total Category Budget - Reserved Amount - Actual Expenditure
   // Reserved amount includes accepted proposals awaiting settlement
-  // Actual expenditure includes finalized settlements
-  // A settled proposal is NOT counted in both amounts
+  // Actual expenditure includes finalized settlements + standalone category transactions (proposal_id IS NULL)
+  // A settled proposal is NOT counted in both amounts, and proposal-linked transactions are NOT double-counted
   // Pending and rejected proposals do NOT reduce remaining budget
-  const effectiveCats = activeAyCategories.length > 0 ? activeAyCategories : (categories || []);
   const categorySummaries = effectiveCats.map((c) => {
     const totalCategoryBudget = Number(c.allocated_amount || c.allocatedAmount || c.budget || 0);
 
@@ -76,25 +121,27 @@ export const DashboardPage = () => {
     const acceptedAwaitingSettlement = catProposals.filter((p) => {
       const normStatus = (p.status || '').toLowerCase();
       const isAccepted = normStatus === 'accepted' || normStatus === 'approved';
-      const isSettled = (p.settlementStatus || '').toLowerCase() === 'settled';
+      const isSettled = p.settlementWorkflowStatus === 'Accepted' || (p.settlementStatus || '').toLowerCase() === 'settled';
       return isAccepted && !isSettled;
     });
 
     const reservedAmount = acceptedAwaitingSettlement.reduce(
-      (sum, p) => sum + Number(p.amount || p.approvedAmount || 0),
+      (sum, p) => sum + Number(p.approvedAmount ?? p.amount ?? 0),
       0
     );
 
     const settledProposals = catProposals.filter((p) => {
-      return (p.settlementStatus || '').toLowerCase() === 'settled';
+      return p.settlementWorkflowStatus === 'Accepted' || (p.settlementStatus || '').toLowerCase() === 'settled';
     });
 
-    const actualExpenditure = settledProposals.reduce(
-      (sum, p) => sum + Number(p.settlementAmount ?? p.amount ?? 0),
+    const proposalActualExpenditure = settledProposals.reduce(
+      (sum, p) => sum + Number(p.settlementActualAmount ?? p.settlementAmount ?? p.amount ?? 0),
       0
     );
+    const standaloneExpenditure = standaloneTransactionsByCategory[c.id] || 0;
+    const actualExpenditure = proposalActualExpenditure + standaloneExpenditure;
 
-    const remainingBudget = Math.max(0, totalCategoryBudget - reservedAmount - actualExpenditure);
+    const remainingBudget = totalCategoryBudget - reservedAmount - actualExpenditure;
     const totalCommitted = reservedAmount + actualExpenditure;
     const utilizationRate = totalCategoryBudget > 0
       ? Math.min(100, Math.round((totalCommitted / totalCategoryBudget) * 100))
@@ -174,8 +221,12 @@ export const DashboardPage = () => {
                 </div>
               </div>
               <div>
-                <div className="cbm-metric-value">₹{remainingBalance.toLocaleString('en-IN')}</div>
-                <div className="cbm-metric-supporting">Department Available Surplus</div>
+                <div className="cbm-metric-value" style={{ color: remainingBalance < 0 ? 'var(--danger-text)' : undefined }}>
+                  {formatCurrency(remainingBalance)}
+                </div>
+                <div className="cbm-metric-supporting">
+                  {remainingBalance < 0 ? 'Category/Budget Deficit' : 'Department Available Surplus'}
+                </div>
               </div>
             </div>
 
@@ -192,6 +243,99 @@ export const DashboardPage = () => {
                 <div className="cbm-metric-supporting">
                   {pendingTotal > 0 ? `₹${pendingTotal.toLocaleString('en-IN')} awaiting review` : 'All evaluated'}
                 </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 1b. SETTLEMENT WORKFLOW OVERVIEW */}
+        <section className="cbm-section" aria-labelledby="section-settlement-overview">
+          <div className="cbm-section-header">
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Receipt size={15} style={{ color: 'var(--primary)' }} />
+                <h2 id="section-settlement-overview" className="cbm-section-title">
+                  Settlement Review Overview
+                </h2>
+              </div>
+              <p className="cbm-section-subtitle">
+                Faculty post-event expenditure submissions awaiting verification and accepted settlements
+              </p>
+            </div>
+            <button
+              onClick={() => navigate('/settlements')}
+              style={{
+                height: 32,
+                padding: '0 12px',
+                borderRadius: 'var(--radius-sm)',
+                backgroundColor: 'var(--bg-surface)',
+                color: 'var(--text-heading)',
+                border: '1px solid var(--border)',
+                fontWeight: 600,
+                fontSize: 12,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4
+              }}
+            >
+              <span>Open Settlements</span>
+              <ArrowUpRight size={12} style={{ color: 'var(--gold)' }} />
+            </button>
+          </div>
+
+          <div className="cbm-metric-strip">
+            <div className="cbm-metric-item">
+              <div className="cbm-metric-header">
+                <span className="cbm-metric-label">Pending Settlement Reviews</span>
+                <div className="cbm-metric-icon">
+                  <Clock size={15} />
+                </div>
+              </div>
+              <div>
+                <div className="cbm-metric-value">{pendingSettlementReviews.length}</div>
+                <div className="cbm-metric-supporting">Awaiting admin review</div>
+              </div>
+            </div>
+
+            <div className="cbm-metric-item">
+              <div className="cbm-metric-header">
+                <span className="cbm-metric-label">Accepted Settlements</span>
+                <div className="cbm-metric-icon">
+                  <CheckCircle2 size={15} />
+                </div>
+              </div>
+              <div>
+                <div className="cbm-metric-value">{acceptedSettlements.length}</div>
+                <div className="cbm-metric-supporting">Verified &amp; settled</div>
+              </div>
+            </div>
+
+            <div className="cbm-metric-item">
+              <div className="cbm-metric-header">
+                <span className="cbm-metric-label">Total Actual Expenditure</span>
+                <div className="cbm-metric-icon">
+                  <CreditCard size={15} />
+                </div>
+              </div>
+              <div>
+                <div className="cbm-metric-value">{formatCurrency(totalActualSettlementExpenditure)}</div>
+                <div className="cbm-metric-supporting">From accepted settlements only</div>
+              </div>
+            </div>
+
+            <div className="cbm-metric-item">
+              <div className="cbm-metric-header">
+                <span className="cbm-metric-label">Over-Budget Settlements</span>
+                <div className="cbm-metric-icon">
+                  <AlertTriangle size={15} />
+                </div>
+              </div>
+              <div>
+                <div className="cbm-metric-value" style={{ color: overBudgetSettlementsCount > 0 ? '#92400E' : undefined }}>
+                  {overBudgetSettlementsCount}
+                </div>
+                <div className="cbm-metric-supporting">Actual exceeds approved amount</div>
               </div>
             </div>
           </div>
@@ -257,8 +401,8 @@ export const DashboardPage = () => {
                           </div>
                         )}
                       </td>
-                      <td style={{ textAlign: 'right', fontWeight: 700, color: cat.remainingBudget > 0 ? 'var(--success-text)' : 'var(--danger-text)' }}>
-                        ₹{cat.remainingBudget.toLocaleString('en-IN')}
+                      <td style={{ textAlign: 'right', fontWeight: 700, color: cat.remainingBudget >= 0 ? 'var(--success-text)' : 'var(--danger-text)' }}>
+                        {formatCurrency(cat.remainingBudget)}
                       </td>
                       <td style={{ textAlign: 'center' }}>
                         <span
@@ -267,9 +411,9 @@ export const DashboardPage = () => {
                             borderRadius: 4,
                             fontSize: 11,
                             fontWeight: 700,
-                            backgroundColor: cat.remainingBudget > 0 ? 'var(--success-bg)' : 'var(--danger-bg)',
-                            color: cat.remainingBudget > 0 ? 'var(--success-text)' : 'var(--danger-text)',
-                            border: cat.remainingBudget > 0 ? '1px solid var(--success-border)' : '1px solid var(--danger-border)'
+                            backgroundColor: cat.remainingBudget >= 0 ? 'var(--success-bg)' : 'var(--danger-bg)',
+                            color: cat.remainingBudget >= 0 ? 'var(--success-text)' : 'var(--danger-text)',
+                            border: cat.remainingBudget >= 0 ? '1px solid var(--success-border)' : '1px solid var(--danger-border)'
                           }}
                         >
                           {cat.utilizationRate}%

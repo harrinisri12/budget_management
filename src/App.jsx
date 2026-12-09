@@ -9,9 +9,11 @@ import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { FacultyDashboardPage } from './pages/FacultyDashboardPage';
 import { FacultyProposalsPage } from './pages/FacultyProposalsPage';
+import { FacultySettlementsPage } from './pages/FacultySettlementsPage';
 import { NewProposalPage } from './pages/NewProposalPage';
 import { FacultyProfilePage } from './pages/FacultyProfilePage';
 import { AdminProposalsPage } from './pages/AdminProposalsPage';
+import { AdminSettlementsPage } from './pages/AdminSettlementsPage';
 import { AcademicYearsPage } from './pages/AcademicYearsPage';
 import { FacultyPage } from './pages/FacultyPage';
 import { AddFacultyPage } from './pages/AddFacultyPage';
@@ -157,6 +159,14 @@ export default function App() {
               }
             />
             <Route
+              path="/settlements"
+              element={
+                <AdminRoute>
+                  <AdminSettlementsPage />
+                </AdminRoute>
+              }
+            />
+            <Route
               path="/academic-years"
               element={
                 <AdminRoute>
@@ -179,6 +189,14 @@ export default function App() {
               element={
                 <FacultyRoute>
                   <FacultyProposalsPage />
+                </FacultyRoute>
+              }
+            />
+            <Route
+              path="/faculty/settlements"
+              element={
+                <FacultyRoute>
+                  <FacultySettlementsPage />
                 </FacultyRoute>
               }
             />

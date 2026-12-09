@@ -13,7 +13,11 @@ export const Badge = ({ status, text }) => {
   } else if (normalized === 'settled' || normalized === 'finalized') {
     variantClass = 'cbm-badge-info';
     dotClass = 'cbm-dot-info';
-  } else if (normalized === 'pending') {
+  } else if (
+    normalized === 'pending' ||
+    normalized === 'pending admin review' ||
+    normalized === 'pending submission'
+  ) {
     variantClass = 'cbm-badge-warning';
     dotClass = 'cbm-dot-warning';
   } else if (normalized === 'rejected' || normalized === 'inactive') {

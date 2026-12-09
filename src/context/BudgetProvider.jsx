@@ -23,6 +23,8 @@ export const BudgetProvider = ({ children }) => {
   const [activeAcademicYear, setActiveAcademicYear] = useState(null);
   const [transactions, setTransactions] = useState([]);
   const [proposals, setProposals] = useState([]);
+  const [settlements, setSettlements] = useState([]);
+  const [eligibleSettlementProposals, setEligibleSettlementProposals] = useState(null);
   const [categories, setCategories] = useState([]);
   const [categoryAllocations, setCategoryAllocations] = useState([]);
   const [monthlySpending, setMonthlySpending] = useState([]);
@@ -358,14 +360,16 @@ export const BudgetProvider = ({ children }) => {
         status: p.status,
         adminRemarks: p.admin_remarks || '',
         acceptedAt: p.accepted_at || null,
-        rejectedAt: p.rejected_at || null,
-        approvedAmount: p.approved_amount !== null && p.approved_amount !== undefined ? Number(p.approved_amount) : (['Accepted', 'accepted', 'Approved', 'approved'].includes(p.status) ? Number(p.amount || 0) : null),
+        acceptedBy: p.accepted_by || null,
+        rejectedAt: p.rejected_at || p.rejection_timestamp || null,
+        rejectedBy: p.rejected_by || null,
+        approvedAmount: ['Accepted', 'accepted', 'Approved', 'approved'].includes(p.status) ? Number(p.amount || 0) : null,
         settlementAmount: p.settlement_amount !== null && p.settlement_amount !== undefined ? Number(p.settlement_amount) : null,
-        settlementStatus: p.settlement_status || (p.settlement_amount !== null && p.settlement_amount !== undefined ? 'settled' : 'unsettled'),
+        settlementStatus: p.settlement_status || (p.settlement_amount !== null && p.settlement_amount !== undefined ? 'settled' : 'pending'),
         settledAt: p.settled_at || null,
-        settledBy: p.settled_by || null,
-        settlementRemarks: p.settlement_remarks || '',
-        reviewedBy: p.reviewed_by || null
+        reservationStatus: p.reservation_status || null,
+        reservationReconciledAt: p.reservation_reconciled_at || null,
+        reservationReconciliationNote: p.reservation_reconciliation_note || ''
       }));
 
       setProposals(formatted);
@@ -406,6 +410,8 @@ export const BudgetProvider = ({ children }) => {
         department: t.departments?.code || 'CSE',
         category: t.budget_categories?.name || 'General Activity',
         categoryId: t.category_id,
+        proposalId: t.proposal_id || null,
+        settlementId: t.settlement_id || null,
         amount: Number(t.amount || 0),
         status: t.status,
         description: t.description,
@@ -429,6 +435,7 @@ export const BudgetProvider = ({ children }) => {
         const res = await api.get('/api/budgets/dashboard');
         if (res?.success) {
           if (res.kpis) setKpis(res.kpis);
+          if (res.categories) setCategories(res.categories);
           if (res.categoryAllocations) setCategoryAllocations(res.categoryAllocations);
           if (res.monthlySpending) setMonthlySpending(res.monthlySpending);
           return;
@@ -461,7 +468,8 @@ export const BudgetProvider = ({ children }) => {
       const cats = catData || [];
       const totalAllocated = cats.reduce((sum, c) => sum + Number(c.allocated_amount || 0), 0);
       const totalSpent = cats.reduce((sum, c) => sum + Number(c.spent_amount || 0), 0);
-      const remaining = Math.max(0, totalBudget - totalSpent);
+      // Do not clamp remaining balance to zero — preserve negative remaining when overspent
+      const remaining = totalBudget - totalSpent;
 
       setKpis({
         totalBudget,
@@ -475,6 +483,7 @@ export const BudgetProvider = ({ children }) => {
         name: c.name,
         allocated: Number(c.allocated_amount || 0),
         spent: Number(c.spent_amount || 0),
+        remaining: Number(c.allocated_amount || 0) - Number(c.spent_amount || 0),
         color: CATEGORY_COLORS[c.name] || '#C5A059',
         percentage: totalBudget > 0 ? Number(((Number(c.allocated_amount || 0) / totalBudget) * 100).toFixed(1)) : 0
       }));
@@ -485,6 +494,37 @@ export const BudgetProvider = ({ children }) => {
       console.error('Refresh budget error:', err);
     }
   }, []);
+
+  // 5b. Fetch Settlements (Admin fetches all; Faculty fetches own + eligible proposals)
+  const refreshSettlements = useCallback(async () => {
+    try {
+      if (!userId) return [];
+
+      if (userRole === 'admin') {
+        const res = await api.get('/api/settlements');
+        if (res?.success && Array.isArray(res.settlements)) {
+          setSettlements(res.settlements);
+          setEligibleSettlementProposals([]);
+          return res.settlements;
+        }
+      } else {
+        const [myRes, eligRes] = await Promise.allSettled([
+          api.get('/api/settlements/my'),
+          api.get('/api/settlements/eligible')
+        ]);
+        const mySettlements = myRes.status === 'fulfilled' && myRes.value?.success ? (myRes.value.settlements || []) : [];
+        setSettlements(mySettlements);
+        if (eligRes.status === 'fulfilled' && eligRes.value?.success) {
+          setEligibleSettlementProposals(eligRes.value.proposals || []);
+        }
+        return mySettlements;
+      }
+      return [];
+    } catch (err) {
+      console.warn('Refresh settlements notice:', err.message);
+      return [];
+    }
+  }, [userId, userRole]);
 
   // Initial load
   useEffect(() => {
@@ -499,6 +539,7 @@ export const BudgetProvider = ({ children }) => {
           refreshProposals(),
           refreshTransactions(),
           refreshBudget(),
+          refreshSettlements(),
           fetchActiveAcademicYearConfig()
         ]);
       } catch (err) {
@@ -523,6 +564,7 @@ export const BudgetProvider = ({ children }) => {
     refreshProposals,
     refreshTransactions,
     refreshBudget,
+    refreshSettlements,
     fetchActiveAcademicYearConfig
   ]);
 
@@ -894,18 +936,17 @@ export const BudgetProvider = ({ children }) => {
             // Fallback 2: Try direct PostgreSQL RPC function accept_proposal
             try {
               const { data: rpcRes, error: rpcErr } = await supabase.rpc('accept_proposal', {
-                p_admin_id: userId,
                 p_proposal_id: targetUuid,
                 p_remarks: remarks || null
               });
 
               if (!rpcErr && rpcRes?.success) {
-                res = { success: true, message: 'Proposal approved successfully and budget deducted.' };
+                res = { success: true, message: 'Proposal approved successfully and budget reserved.' };
               } else {
                 throw rpcErr || new Error('RPC not available');
               }
             } catch {
-              // Fallback 3: Direct Supabase client update using standard existing columns
+              // Fallback 3: Direct Supabase client update using core columns
               const targetProposal = proposals.find(p => p.dbId === targetUuid || p.id === targetUuid || p.proposalId === targetUuid || p.proposalNumber === targetUuid);
               const proposedAmt = Number(targetProposal?.amount || 0);
               const catId = targetProposal?.categoryId;
@@ -922,6 +963,9 @@ export const BudgetProvider = ({ children }) => {
                 .from('proposals')
                 .update({
                   status: 'Approved',
+                  accepted_at: new Date().toISOString(),
+                  accepted_by: userId,
+                  settlement_status: 'pending',
                   admin_remarks: remarks || null,
                   updated_at: new Date().toISOString()
                 })
@@ -930,7 +974,7 @@ export const BudgetProvider = ({ children }) => {
                 .single();
 
               if (updateErr) throw updateErr;
-              res = { success: true, proposal: updatedProposal, message: 'Proposal approved successfully and budget deducted.' };
+              res = { success: true, proposal: updatedProposal, message: 'Proposal approved successfully and budget reserved.' };
             }
           }
         } else {
@@ -939,10 +983,8 @@ export const BudgetProvider = ({ children }) => {
       }
 
       if (res?.success) {
-        showToast(res.message || 'Proposal approved successfully and budget deducted.', 'success');
-        await refreshProposals();
-        await refreshBudget();
-        await refreshTransactions();
+        showToast(res.message || 'Proposal approved successfully and budget reserved.', 'success');
+        await Promise.allSettled([refreshProposals(), refreshBudget(), refreshTransactions(), refreshSettlements()]);
         return { success: true, proposal: res.proposal };
       }
       const errMsg = res?.error || 'Failed to accept proposal.';
@@ -1038,79 +1080,113 @@ export const BudgetProvider = ({ children }) => {
     }
   };
 
-  // Admin / HOD: Settle Proposal (replaces proposed amount with actual settlement amount)
-  const settleProposal = async (id, { settlementAmount, remarks = '' }) => {
+  // Faculty: Submit Settlement with mandatory evidence documents (calls POST /api/settlements)
+  const submitSettlement = async ({ proposalId, actualAmount, remarks = '', documents = [] }) => {
     try {
-      let targetUuid = id;
-      if (typeof id === 'object' && id !== null) {
-        targetUuid = id.dbId || id.id || id.proposalId || id.proposalNumber;
-      } else if (typeof id === 'string') {
-        const found = proposals.find(p => p.dbId === id || p.id === id || p.proposalId === id || p.proposalNumber === id);
-        if (found) targetUuid = found.dbId || found.id || found.proposalNumber;
+      const parsedAmount = Number(actualAmount);
+      if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+        return { success: false, error: 'Actual expenditure amount must be greater than zero.' };
+      }
+      if (!Array.isArray(documents) || documents.length === 0) {
+        return { success: false, error: 'At least one supporting evidence document is mandatory.' };
       }
 
-      if (!targetUuid) {
-        return { success: false, error: 'Valid proposal ID is required.' };
-      }
-
-      const parsedAmount = Number(settlementAmount);
-      if (isNaN(parsedAmount) || parsedAmount < 0) {
-        return { success: false, error: 'Valid non-negative settlement amount is required.' };
-      }
-
-      let res = null;
-      try {
-        res = await api.post(`/api/proposals/${encodeURIComponent(targetUuid)}/settle`, {
-          settlementAmount: parsedAmount,
-          remarks,
-          proposalId: targetUuid
-        });
-      } catch (apiErr) {
-        const isNotFound = apiErr?.status === 404 ||
-          (apiErr?.message && (
-            apiErr.message.includes('404') ||
-            apiErr.message.toLowerCase().includes('not found')
-          ));
-
-        if (isNotFound) {
-          try {
-            res = await api.post('/api/settlements', {
-              proposalId: targetUuid,
-              settlementAmount: parsedAmount,
-              remarks
-            });
-          } catch {
-            const { data: rpcRes, error: rpcErr } = await supabase.rpc('settle_proposal', {
-              p_proposal_id: targetUuid,
-              p_settler_id: userId,
-              p_actual_amount: parsedAmount,
-              p_remarks: remarks || null
-            });
-            if (!rpcErr && rpcRes?.success) {
-              res = { success: true, message: `Settlement of ₹${parsedAmount.toLocaleString('en-IN')} finalized successfully.` };
-            } else {
-              throw rpcErr || new Error('RPC not available');
-            }
-          }
-        } else {
-          throw apiErr;
-        }
-      }
+      const res = await api.post('/api/settlements', {
+        proposalId,
+        actualAmount: parsedAmount,
+        remarks: remarks ? String(remarks).trim() : '',
+        documents
+      });
 
       if (res?.success) {
-        showToast(res.message || `Settlement of ₹${parsedAmount.toLocaleString('en-IN')} finalized successfully.`, 'success');
-        await refreshProposals();
-        await refreshBudget();
-        await refreshTransactions();
-        return { success: true, settlement: res };
+        showToast(res.message || 'Settlement submitted for admin review.', 'success');
+        await Promise.allSettled([refreshSettlements(), refreshProposals()]);
+        return { success: true, settlement: res.settlement };
       }
 
-      const errMsg = res?.error || 'Failed to settle proposal.';
+      const errMsg = res?.error || 'Failed to submit settlement.';
       showToast(errMsg, 'error');
       return { success: false, error: errMsg };
     } catch (err) {
-      console.error('Error settling proposal:', err);
-      showToast(err.message || 'Error processing settlement.', 'error');
+      console.error('Error submitting settlement:', err);
+      showToast(err.message || 'Error submitting settlement.', 'error');
+      return { success: false, error: err.message };
+    }
+  };
+
+  // Admin: Evidence-based historical reservation reconciliation
+  const reconcileProposalReservation = async (settlementId, { decision, evidenceNote }) => {
+    try {
+      const res = await api.post(`/api/settlements/${encodeURIComponent(settlementId)}/reconcile`, {
+        decision,
+        evidenceNote
+      });
+
+      if (res?.success) {
+        showToast(res.message || 'Historical reservation reconciled.', 'success');
+        await Promise.allSettled([refreshSettlements(), refreshProposals()]);
+        return { success: true, reconciliation: res.reconciliation };
+      }
+
+      const errMsg = res?.error || 'Failed to reconcile historical reservation.';
+      showToast(errMsg, 'error');
+      return { success: false, error: errMsg };
+    } catch (err) {
+      console.error('Error reconciling historical reservation:', err);
+      showToast(err.message || 'Error reconciling reservation.', 'error');
+      return { success: false, error: err.message };
+    }
+  };
+
+  // Admin: Accept Pending Settlement atomically via accept_settlement RPC
+  const acceptSettlement = async (settlementId, { remarks = '' } = {}) => {
+    try {
+      if (!settlementId) {
+        return { success: false, error: 'Valid settlement ID is required.' };
+      }
+
+      const res = await api.post(`/api/settlements/${encodeURIComponent(settlementId)}/accept`, {
+        remarks: remarks ? String(remarks).trim() : ''
+      });
+
+      if (res?.success) {
+        showToast(res.message || 'Settlement accepted and financial ledgers updated.', 'success');
+        await Promise.allSettled([
+          refreshSettlements(),
+          refreshProposals(),
+          refreshBudget(),
+          refreshTransactions()
+        ]);
+        return { success: true, result: res.result };
+      }
+
+      const errMsg = res?.error || 'Failed to accept settlement.';
+      showToast(errMsg, 'error');
+      return { success: false, error: errMsg, code: res?.code };
+    } catch (err) {
+      console.error('Error accepting settlement:', err);
+      showToast(err.message || 'Error accepting settlement.', 'error');
+      return {
+        success: false,
+        error: err.message,
+        code: err?.response?.code
+      };
+    }
+  };
+
+  // Authorized short-lived signed URL for settlement evidence preview/download
+  const getSettlementDocumentUrl = async (settlementId, documentId, { download = false } = {}) => {
+    try {
+      const res = await api.get(
+        `/api/settlements/${encodeURIComponent(settlementId)}/documents/${encodeURIComponent(documentId)}/url${download ? '?download=true' : ''}`
+      );
+      if (res?.success && res.url) {
+        return { success: true, url: res.url, filename: res.filename, mimeType: res.mimeType };
+      }
+      return { success: false, error: res?.error || 'Unable to generate evidence link.' };
+    } catch (err) {
+      console.error('Error fetching signed evidence URL:', err);
+      showToast(err.message || 'Unable to open evidence document.', 'error');
       return { success: false, error: err.message };
     }
   };
@@ -1157,35 +1233,106 @@ export const BudgetProvider = ({ children }) => {
     }
   };
 
+  // Enrich proposals with active settlement metadata (Pending Admin Review / Accepted, dates, remarks)
+  const enrichedProposals = React.useMemo(() => {
+    const byPropId = new Map();
+    (settlements || []).forEach((s) => {
+      if (!s?.proposalId) return;
+      if (!byPropId.has(s.proposalId) || s.isActive) {
+        byPropId.set(s.proposalId, s);
+      }
+    });
+    return (proposals || []).map((p) => {
+      const s = byPropId.get(p.dbId || p.id);
+      if (!s) return p;
+      return {
+        ...p,
+        settlementId: s.id,
+        settlementWorkflowStatus: s.status,
+        settlementSubmittedAt: s.submittedAt,
+        settlementAcceptedAt: s.acceptedAt,
+        settlementActualAmount: s.actualAmount,
+        settlementFacultyRemarks: s.facultyRemarks,
+        settlementAdminRemarks: s.adminRemarks,
+        settlementDocuments: s.documents || []
+      };
+    });
+  }, [proposals, settlements]);
+
   // Faculty metrics calculation helper adhering to budget calculation rules
   const getFacultyMetrics = (facultyEmail) => {
     const cleanEmail = facultyEmail ? facultyEmail.trim().toLowerCase() : '';
-    const facultyProposals = cleanEmail
-      ? proposals.filter((p) => (p.facultyEmail && p.facultyEmail.trim().toLowerCase() === cleanEmail) || (user && p.facultyId === user.id))
-      : proposals;
+    const ownedProposals = cleanEmail
+      ? enrichedProposals.filter((p) => (p.facultyEmail && p.facultyEmail.trim().toLowerCase() === cleanEmail) || (user && p.facultyId === user.id))
+      : enrichedProposals;
+
+    // Consistent active academic year filtering
+    const facultyProposals = activeAcademicYear?.id
+      ? ownedProposals.filter((p) => !p.academicYearId || p.academicYearId === activeAcademicYear.id)
+      : ownedProposals;
 
     // Filter proposals: pending and rejected do NOT reduce available budget
     const activeProposals = facultyProposals.filter(p => !['Rejected', 'rejected'].includes(p.status));
     const totalProposed = activeProposals.reduce((sum, p) => sum + Number(p.amount || 0), 0);
 
-    // Committed: accepted but unsettled count proposed amount; settled count actual settlement amount
+    // Settlement stage classification using enrichedProposals + fallback legacy status
+    const pendingReviewProposals = [];
+    const acceptedSettlementProposals = [];
+    const awaitingSettlementProposals = [];
+
+    facultyProposals.forEach((p) => {
+      const statusLower = String(p.status || '').toLowerCase();
+      const isApproved = statusLower === 'accepted' || statusLower === 'approved';
+      if (!isApproved) return;
+
+      const wfStatus = p.settlementWorkflowStatus;
+      const normSet = String(p.settlementStatus || '').toLowerCase();
+      const isAcceptedSettlement = wfStatus === 'Accepted' || normSet === 'settled';
+      const isPendingSettlement = wfStatus === 'Pending Admin Review' || normSet === 'pending_settlement';
+
+      if (isAcceptedSettlement) {
+        acceptedSettlementProposals.push(p);
+      } else if (isPendingSettlement) {
+        pendingReviewProposals.push(p);
+      } else {
+        awaitingSettlementProposals.push(p);
+      }
+    });
+
+    // Committed: accepted/approved unsettled (including Pending Admin Review) count approved amount;
+    // Accepted settlements count actual accepted settlement amount.
     const acceptedProps = facultyProposals.filter(p => ['Accepted', 'accepted', 'Approved', 'approved'].includes(p.status));
     const committedAmount = acceptedProps.reduce((sum, p) => {
-      if (p.settlementStatus === 'settled' || p.settlement_status === 'settled') {
-        return sum + Number(p.settlementAmount ?? p.settlement_amount ?? 0);
+      const wfStatus = p.settlementWorkflowStatus;
+      const normSet = String(p.settlementStatus || p.settlement_status || '').toLowerCase();
+      if (wfStatus === 'Accepted' || normSet === 'settled') {
+        return sum + Number(p.settlementActualAmount ?? p.settlementAmount ?? p.settlement_amount ?? 0);
       }
-      return sum + Number(p.approvedAmount ?? p.approved_amount ?? p.amount ?? 0);
+      return sum + Number(p.approvedAmount ?? p.amount ?? 0);
     }, 0);
 
+    const acceptedSettlementTotal = acceptedSettlementProposals.reduce(
+      (sum, p) => sum + Number(p.settlementActualAmount ?? p.settlementAmount ?? p.settlement_amount ?? 0),
+      0
+    );
+
     const annualQuota = Number(activeAcademicYear?.budget || activeAcademicYear?.annualBudget || 0);
-    const remainingBalance = Math.max(0, annualQuota - committedAmount);
+    // Do not clamp remaining balance to zero
+    const remainingBalance = annualQuota - committedAmount;
 
     return {
       availableBalance: annualQuota,
       totalProposed,
       approvedAmount: committedAmount,
       remainingBalance,
-      proposals: facultyProposals
+      proposals: facultyProposals,
+      awaitingSettlementProposals,
+      pendingReviewProposals,
+      acceptedSettlementProposals,
+      awaitingSettlementCount: awaitingSettlementProposals.length,
+      pendingReviewCount: pendingReviewProposals.length,
+      acceptedSettlementCount: acceptedSettlementProposals.length,
+      acceptedSettlementTotal
     };
   };
 
@@ -1205,140 +1352,6 @@ export const BudgetProvider = ({ children }) => {
     }
   };
 
-  // Faculty: Submit Settlement for eligible accepted proposal after event completion
-  const submitFacultySettlement = async ({ proposalId, actualAmount, submissionDate, remarks = '' }) => {
-    try {
-      let targetUuid = proposalId;
-      if (typeof proposalId === 'object' && proposalId !== null) {
-        targetUuid = proposalId.dbId || proposalId.id || proposalId.proposalId || proposalId.proposalNumber;
-      } else if (typeof proposalId === 'string') {
-        const found = proposals.find(p => p.dbId === proposalId || p.id === proposalId || p.proposalId === proposalId || p.proposalNumber === proposalId);
-        if (found) targetUuid = found.dbId || found.id || found.proposalNumber;
-      }
-
-      if (!targetUuid) {
-        return { success: false, error: 'Valid proposal ID is required.' };
-      }
-
-      const parsedAmount = Number(actualAmount);
-      if (isNaN(parsedAmount) || parsedAmount < 0) {
-        return { success: false, error: 'Valid non-negative settlement amount is required.' };
-      }
-
-      const res = await api.post('/api/settlements/submit', {
-        proposalId: targetUuid,
-        actualAmount: parsedAmount,
-        submissionDate: submissionDate || new Date().toISOString().split('T')[0],
-        remarks
-      });
-
-      if (res?.success) {
-        showToast(res.message || 'Settlement submitted successfully. Awaiting administrator review.', 'success');
-        await refreshProposals();
-        await refreshBudget();
-        return { success: true, proposal: res.proposal };
-      }
-
-      const errMsg = res?.error || 'Failed to submit settlement.';
-      showToast(errMsg, 'error');
-      return { success: false, error: errMsg };
-    } catch (err) {
-      console.error('Error submitting faculty settlement:', err);
-      showToast(err.message || 'Error submitting settlement.', 'error');
-      return { success: false, error: err.message };
-    }
-  };
-
-  // Admin: Reopen a settlement for correction
-  const reopenSettlement = async (proposalId, remarks = '') => {
-    try {
-      let targetUuid = proposalId;
-      if (typeof proposalId === 'object' && proposalId !== null) {
-        targetUuid = proposalId.dbId || proposalId.id || proposalId.proposalId || proposalId.proposalNumber;
-      } else if (typeof proposalId === 'string') {
-        const found = proposals.find(p => p.dbId === proposalId || p.id === proposalId || p.proposalId === proposalId || p.proposalNumber === proposalId);
-        if (found) targetUuid = found.dbId || found.id || found.proposalNumber;
-      }
-
-      if (!targetUuid) {
-        return { success: false, error: 'Valid proposal ID is required.' };
-      }
-
-      const res = await api.post(`/api/settlements/${encodeURIComponent(targetUuid)}/reopen`, {
-        remarks,
-        proposalId: targetUuid
-      });
-
-      if (res?.success) {
-        showToast(res.message || 'Settlement reopened successfully.', 'info');
-        await refreshProposals();
-        await refreshBudget();
-        return { success: true, proposal: res.proposal };
-      }
-
-      const errMsg = res?.error || 'Failed to reopen settlement.';
-      showToast(errMsg, 'error');
-      return { success: false, error: errMsg };
-    } catch (err) {
-      console.error('Error reopening settlement:', err);
-      showToast(err.message || 'Error reopening settlement.', 'error');
-      return { success: false, error: err.message };
-    }
-  };
-
-  // Admin: Add Subcategory
-  const addSubcategory = async (categoryId, name) => {
-    try {
-      const trimmed = (name || '').trim();
-      if (!categoryId) return { success: false, error: 'Category ID is required.' };
-      if (!trimmed) return { success: false, error: 'Subcategory name cannot be empty.' };
-
-      const res = await api.post('/api/categories/sub-categories', {
-        categoryId,
-        name: trimmed
-      });
-
-      if (res?.success) {
-        showToast(res.message || `Subcategory "${trimmed}" added successfully.`, 'success');
-        await refreshAcademicYears();
-        await fetchActiveAcademicYearConfig();
-        return { success: true, subcategory: res.subCategory };
-      }
-
-      const errMsg = res?.error || 'Failed to add subcategory.';
-      showToast(errMsg, 'error');
-      return { success: false, error: errMsg };
-    } catch (err) {
-      console.error('Error adding subcategory:', err);
-      showToast(err.message || 'Error adding subcategory.', 'error');
-      return { success: false, error: err.message };
-    }
-  };
-
-  // Admin: Delete Subcategory
-  const deleteSubcategory = async (subcategoryId) => {
-    try {
-      if (!subcategoryId) return { success: false, error: 'Subcategory ID is required.' };
-
-      const res = await api.delete(`/api/categories/sub-categories/${encodeURIComponent(subcategoryId)}`);
-
-      if (res?.success) {
-        showToast(res.message || 'Subcategory deleted successfully.', 'success');
-        await refreshAcademicYears();
-        await fetchActiveAcademicYearConfig();
-        return { success: true };
-      }
-
-      const errMsg = res?.error || 'Failed to delete subcategory.';
-      showToast(errMsg, 'error');
-      return { success: false, error: errMsg };
-    } catch (err) {
-      console.error('Error deleting subcategory:', err);
-      showToast(err.message || 'Error deleting subcategory.', 'error');
-      return { success: false, error: err.message };
-    }
-  };
-
   return (
     <BudgetContext.Provider
       value={{
@@ -1346,7 +1359,9 @@ export const BudgetProvider = ({ children }) => {
         academicYears,
         activeAcademicYear,
         transactions,
-        proposals,
+        proposals: enrichedProposals,
+        settlements,
+        eligibleSettlementProposals,
         categories,
         categoryAllocations,
         monthlySpending,
@@ -1372,14 +1387,16 @@ export const BudgetProvider = ({ children }) => {
         updateProposalStatus,
         acceptProposal,
         rejectProposal,
-        settleProposal,
-        submitFacultySettlement,
-        reopenSettlement,
+        submitSettlement,
+        acceptSettlement,
+        reconcileProposalReservation,
+        getSettlementDocumentUrl,
         addSubcategory,
         deleteSubcategory,
         getFacultyMetrics,
         refreshFaculty,
         refreshProposals,
+        refreshSettlements,
         refreshTransactions,
         refreshBudget
       }}

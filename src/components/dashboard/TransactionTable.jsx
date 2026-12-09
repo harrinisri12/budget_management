@@ -5,7 +5,7 @@ import { TableSkeleton } from '../common/Skeleton';
 import { TransactionDetailModal } from './TransactionDetailModal';
 import { useBudget } from '../../context/BudgetContext';
 
-const STATUS_OPTIONS = ['All Statuses', 'Approved', 'Pending', 'Under Review', 'Rejected'];
+const STATUS_OPTIONS = ['All Statuses', 'Approved', 'Settled', 'Pending', 'Under Review', 'Rejected'];
 
 export const TransactionTable = () => {
   const { transactions, proposals, categories, loading } = useBudget();
