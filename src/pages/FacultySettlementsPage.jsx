@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { FacultyLayout } from '../components/layout/FacultyLayout';
 import { useAuth } from '../context/AuthContext';
 import { useBudget } from '../context/BudgetContext';
@@ -19,7 +19,7 @@ import {
   ShieldCheck
 } from 'lucide-react';
 
-const ALLOWED_EXTENSIONS = ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'xls', 'xlsx', 'csv'];
+const ALLOWED_EXTENSIONS = new Set(['pdf', 'jpg', 'jpeg', 'png', 'webp', 'xls', 'xlsx', 'csv']);
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
 const MAX_FILES = 10;
 
@@ -58,10 +58,13 @@ export const FacultySettlementsPage = () => {
   } = useBudget();
 
   // Submission Modal State
+  const fileInputRef = useRef(null);
   const [selectedEligible, setSelectedEligible] = useState(null);
   const [actualAmount, setActualAmount] = useState('');
   const [remarks, setRemarks] = useState('');
   const [selectedFiles, setSelectedFiles] = useState([]);
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
+  const [fileError, setFileError] = useState('');
   const [submitError, setSubmitError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [uploadStatusText, setUploadStatusText] = useState('');
@@ -119,6 +122,8 @@ export const FacultySettlementsPage = () => {
     setActualAmount(String(prop.approvedAmount || ''));
     setRemarks('');
     setSelectedFiles([]);
+    setIsDraggingFiles(false);
+    setFileError('');
     setSubmitError('');
     setUploadStatusText('');
   };
@@ -126,33 +131,36 @@ export const FacultySettlementsPage = () => {
   const closeSubmitModal = () => {
     if (submitting) return;
     setSelectedEligible(null);
+    setIsDraggingFiles(false);
+    setFileError('');
     setSubmitError('');
     setUploadStatusText('');
   };
 
-  const handleFileSelection = (e) => {
+  const processIncomingFiles = (fileList) => {
+    setFileError('');
     setSubmitError('');
-    const incoming = Array.from(e.target.files || []);
-    e.target.value = '';
+    const incoming = Array.from(fileList || []);
     if (incoming.length === 0) return;
 
+    const errors = [];
     const combined = [...selectedFiles];
     for (const file of incoming) {
       if (combined.length >= MAX_FILES) {
-        setSubmitError(`Maximum ${MAX_FILES} evidence documents allowed per settlement.`);
+        errors.push(`Maximum ${MAX_FILES} evidence documents allowed per settlement.`);
         break;
       }
       const ext = file.name.split('.').pop()?.toLowerCase() || '';
       if (!ALLOWED_EXTENSIONS.has(ext)) {
-        setSubmitError(`"${file.name}" is not supported. Allowed: PDF, JPG, JPEG, PNG, WebP, XLS, XLSX, CSV.`);
+        errors.push(`"${file.name}" is not supported. Allowed: PDF, JPG, JPEG, PNG, WebP, XLS, XLSX, CSV.`);
         continue;
       }
       if (file.size <= 0) {
-        setSubmitError(`"${file.name}" is empty.`);
+        errors.push(`"${file.name}" is empty.`);
         continue;
       }
       if (file.size > MAX_FILE_SIZE_BYTES) {
-        setSubmitError(`"${file.name}" exceeds the 10 MB limit.`);
+        errors.push(`"${file.name}" exceeds the 10 MB limit.`);
         continue;
       }
       const dup = combined.some((existing) => existing.name === file.name && existing.size === file.size);
@@ -160,7 +168,24 @@ export const FacultySettlementsPage = () => {
         combined.push(file);
       }
     }
+    if (errors.length > 0) {
+      setFileError(errors[0]);
+    }
     setSelectedFiles(combined);
+  };
+
+  const handleFileSelection = (e) => {
+    const incoming = Array.from(e.target.files || []);
+    e.target.value = '';
+    processIncomingFiles(incoming);
+  };
+
+  const handleDropFiles = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingFiles(false);
+    if (submitting) return;
+    processIncomingFiles(e.dataTransfer?.files);
   };
 
   const removeSelectedFile = (index) => {
@@ -630,8 +655,34 @@ export const FacultySettlementsPage = () => {
                   <label className="cbm-label" style={{ fontSize: 12.5 }}>
                     Supporting Evidence Documents <span style={{ color: 'var(--danger)' }}>*</span>
                   </label>
-                  <label
-                    htmlFor="settlement-evidence-files"
+                  <div
+                    role="button"
+                    tabIndex={submitting ? -1 : 0}
+                    onClick={() => {
+                      if (!submitting) fileInputRef.current?.click();
+                    }}
+                    onKeyDown={(e) => {
+                      if (!submitting && (e.key === 'Enter' || e.key === ' ')) {
+                        e.preventDefault();
+                        fileInputRef.current?.click();
+                      }
+                    }}
+                    onDragEnter={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (!submitting) setIsDraggingFiles(true);
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (!submitting) setIsDraggingFiles(true);
+                    }}
+                    onDragLeave={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setIsDraggingFiles(false);
+                    }}
+                    onDrop={handleDropFiles}
                     style={{
                       display: 'flex',
                       flexDirection: 'column',
@@ -639,30 +690,62 @@ export const FacultySettlementsPage = () => {
                       justifyContent: 'center',
                       gap: 6,
                       padding: '16px 12px',
-                      border: '1.5px dashed var(--border-strong)',
+                      border: `1.5px dashed ${isDraggingFiles ? 'var(--gold)' : 'var(--border-strong)'}`,
                       borderRadius: 'var(--radius-sm)',
-                      backgroundColor: 'var(--bg-page)',
+                      backgroundColor: isDraggingFiles ? 'var(--gold-subtle)' : 'var(--bg-page)',
                       cursor: submitting ? 'not-allowed' : 'pointer',
-                      textAlign: 'center'
+                      textAlign: 'center',
+                      position: 'relative',
+                      transition: 'all 0.15s ease'
                     }}
                   >
                     <Upload size={18} color="var(--primary)" />
                     <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-heading)' }}>
-                      Click to select bills, vouchers, or receipts (Multiple files supported)
+                      Click or drag &amp; drop bills, vouchers, or receipts (Multiple files supported)
                     </span>
                     <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                       PDF, JPG, JPEG, PNG, WebP, XLS, XLSX, CSV • Max 10 MB per file (up to 10 files)
                     </span>
                     <input
+                      ref={fileInputRef}
                       id="settlement-evidence-files"
                       type="file"
                       multiple
                       disabled={submitting}
                       accept=".pdf,.jpg,.jpeg,.png,.webp,.xls,.xlsx,.csv"
                       onChange={handleFileSelection}
-                      style={{ display: 'none' }}
+                      style={{
+                        position: 'absolute',
+                        width: 1,
+                        height: 1,
+                        opacity: 0,
+                        overflow: 'hidden',
+                        pointerEvents: 'none'
+                      }}
+                      tabIndex={-1}
                     />
-                  </label>
+                  </div>
+
+                  {fileError && (
+                    <div
+                      role="alert"
+                      style={{
+                        marginTop: 8,
+                        padding: '8px 10px',
+                        borderRadius: 'var(--radius-sm)',
+                        backgroundColor: 'var(--danger-bg)',
+                        border: '1px solid var(--danger-border)',
+                        color: 'var(--danger-text)',
+                        fontSize: 12,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 6
+                      }}
+                    >
+                      <AlertTriangle size={14} style={{ flexShrink: 0 }} />
+                      <span>{fileError}</span>
+                    </div>
+                  )}
 
                   {selectedFiles.length > 0 && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
@@ -735,6 +818,26 @@ export const FacultySettlementsPage = () => {
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--primary)', fontWeight: 600 }}>
                     <Loader2 size={14} className="animate-spin" />
                     <span>{uploadStatusText}</span>
+                  </div>
+                )}
+
+                {submitError && (
+                  <div
+                    role="alert"
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: 'var(--radius-sm)',
+                      backgroundColor: 'var(--danger-bg)',
+                      border: '1px solid var(--danger-border)',
+                      color: 'var(--danger-text)',
+                      fontSize: 12.5,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8
+                    }}
+                  >
+                    <AlertTriangle size={15} style={{ flexShrink: 0 }} />
+                    <span>{submitError}</span>
                   </div>
                 )}
 

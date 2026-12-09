@@ -2,17 +2,38 @@ import { supabase } from './supabase';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
-async function request(endpoint, options = {}) {
-  const url = `${API_BASE_URL}${endpoint}`;
-
-  // Get active session token from Supabase Auth
-  let token = null;
+async function getValidAccessToken(forceRefresh = false) {
   try {
+    if (forceRefresh) {
+      const { data: refreshed, error: refreshErr } = await supabase.auth.refreshSession();
+      if (!refreshErr && refreshed?.session?.access_token) {
+        return refreshed.session.access_token;
+      }
+      return null;
+    }
+
     const { data: { session } } = await supabase.auth.getSession();
-    token = session?.access_token;
+    if (!session) return null;
+
+    // Refresh proactively if expired or within 60 seconds of expiry
+    const expiresAtMs = session.expires_at ? session.expires_at * 1000 : 0;
+    if (!session.access_token || (expiresAtMs && expiresAtMs <= Date.now() + 60_000)) {
+      const { data: refreshed, error: refreshErr } = await supabase.auth.refreshSession();
+      if (!refreshErr && refreshed?.session?.access_token) {
+        return refreshed.session.access_token;
+      }
+    }
+
+    return session.access_token || null;
   } catch (err) {
-    console.warn('Could not read session token for API call:', err);
+    console.warn('Could not read or refresh session token for API call:', err);
+    return null;
   }
+}
+
+async function request(endpoint, options = {}, hasRetriedAuth = false) {
+  const url = `${API_BASE_URL}${endpoint}`;
+  const token = await getValidAccessToken(hasRetriedAuth);
 
   const headers = {
     'Content-Type': 'application/json',
@@ -24,6 +45,14 @@ async function request(endpoint, options = {}) {
     ...options,
     headers
   });
+
+  // If backend rejects an expired token with 401, attempt one transparent session refresh & retry
+  if (response.status === 401 && !hasRetriedAuth) {
+    const freshToken = await getValidAccessToken(true);
+    if (freshToken && freshToken !== token) {
+      return request(endpoint, options, true);
+    }
+  }
 
   const data = await response.json().catch(() => ({}));
 

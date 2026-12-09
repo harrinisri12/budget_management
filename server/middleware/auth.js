@@ -13,17 +13,25 @@ export const authenticateUser = async (req, res, next) => {
     const token = authHeader.split(' ')[1];
     req.token = token;
 
-    // Validate token against authentic Supabase Auth session
-    const { data: authData, error: authError } = await supabaseAdmin.auth.getUser(token);
+    const userClient = getSupabaseClientForUser(token);
+
+    // Validate token against authentic Supabase Auth session (try user-scoped publishable client first, fallback to admin client)
+    let { data: authData, error: authError } = await userClient.auth.getUser(token);
     if (authError || !authData?.user) {
-      return res.status(401).json({
-        success: false,
-        error: 'Unauthorized: Invalid or expired session token.'
-      });
+      const adminCheck = await supabaseAdmin.auth.getUser(token);
+      if (!adminCheck.error && adminCheck.data?.user) {
+        authData = adminCheck.data;
+        authError = null;
+      } else {
+        console.warn('Auth token verification failed:', authError?.message || adminCheck.error?.message || 'No user returned');
+        return res.status(401).json({
+          success: false,
+          error: 'Unauthorized: Invalid or expired session token. Please log out and sign in again.'
+        });
+      }
     }
 
     const user = authData.user;
-    const userClient = getSupabaseClientForUser(token);
     req.supabase = userClient;
 
     // Load actual profile from public.profiles using authenticated client
