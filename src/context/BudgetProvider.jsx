@@ -1391,8 +1391,6 @@ export const BudgetProvider = ({ children }) => {
         acceptSettlement,
         reconcileProposalReservation,
         getSettlementDocumentUrl,
-        addSubcategory,
-        deleteSubcategory,
         getFacultyMetrics,
         refreshFaculty,
         refreshProposals,
