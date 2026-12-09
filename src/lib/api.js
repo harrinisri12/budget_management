@@ -2,14 +2,44 @@ import { supabase } from './supabase';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
+// Single-flight promise so concurrent API calls never trigger parallel refresh_token rotations
+let inFlightRefreshPromise = null;
+
+async function refreshSessionSingleFlight() {
+  if (!inFlightRefreshPromise) {
+    inFlightRefreshPromise = (async () => {
+      try {
+        const { data: refreshed, error: refreshErr } = await supabase.auth.refreshSession();
+        if (!refreshErr && refreshed?.session?.access_token) {
+          return refreshed.session.access_token;
+        }
+
+        // If Supabase rejected the refresh token itself (400/401/403, e.g. revoked or already used),
+        // clear the dead local session so AuthProvider routes the user cleanly back to Login.
+        const errMsg = String(refreshErr?.message || '').toLowerCase();
+        const isRevokedOrInvalid =
+          refreshErr?.status === 400 ||
+          refreshErr?.status === 401 ||
+          refreshErr?.status === 403 ||
+          errMsg.includes('refresh token') ||
+          errMsg.includes('invalid grant');
+
+        if (isRevokedOrInvalid) {
+          await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+        }
+        return null;
+      } finally {
+        inFlightRefreshPromise = null;
+      }
+    })();
+  }
+  return inFlightRefreshPromise;
+}
+
 async function getValidAccessToken(forceRefresh = false) {
   try {
     if (forceRefresh) {
-      const { data: refreshed, error: refreshErr } = await supabase.auth.refreshSession();
-      if (!refreshErr && refreshed?.session?.access_token) {
-        return refreshed.session.access_token;
-      }
-      return null;
+      return await refreshSessionSingleFlight();
     }
 
     const { data: { session } } = await supabase.auth.getSession();
@@ -18,9 +48,9 @@ async function getValidAccessToken(forceRefresh = false) {
     // Refresh proactively if expired or within 60 seconds of expiry
     const expiresAtMs = session.expires_at ? session.expires_at * 1000 : 0;
     if (!session.access_token || (expiresAtMs && expiresAtMs <= Date.now() + 60_000)) {
-      const { data: refreshed, error: refreshErr } = await supabase.auth.refreshSession();
-      if (!refreshErr && refreshed?.session?.access_token) {
-        return refreshed.session.access_token;
+      const refreshedToken = await refreshSessionSingleFlight();
+      if (refreshedToken) {
+        return refreshedToken;
       }
     }
 
