@@ -1,19 +1,52 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FacultyLayout } from '../components/layout/FacultyLayout';
 import { useAuth } from '../context/AuthContext';
 import { useBudget } from '../context/BudgetContext';
 import { Badge } from '../components/common/Badge';
 import { TableSkeleton } from '../components/common/Skeleton';
-import { Wallet, FileText, ArrowUpRight, Plus, Eye, Building, Clock, CheckCircle2, Receipt } from 'lucide-react';
+import { Wallet, FileText, ArrowUpRight, Plus, Eye, Building, Search } from 'lucide-react';
 
 export const FacultyDashboardPage = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { getFacultyMetrics, loading, activeAcademicYear } = useBudget();
   const [selectedProposal, setSelectedProposal] = useState(null);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState('All');
+  const [categoryFilter, setCategoryFilter] = useState('All');
 
   const metrics = getFacultyMetrics(user?.email);
+
+  const distinctCategories = useMemo(() => {
+    const set = new Set();
+    (metrics?.proposals || []).forEach((p) => { if (p.category) set.add(p.category); });
+    return Array.from(set).sort();
+  }, [metrics?.proposals]);
+
+  const filteredRecentProposals = useMemo(() => {
+    const all = metrics?.proposals || [];
+    const hasFilter = searchTerm.trim() || statusFilter !== 'All' || categoryFilter !== 'All';
+    const filtered = all.filter((p) => {
+      if (statusFilter !== 'All' && String(p.status || '').toLowerCase() !== statusFilter.toLowerCase()) {
+        return false;
+      }
+      if (categoryFilter !== 'All' && String(p.category || '').toLowerCase() !== categoryFilter.toLowerCase()) {
+        return false;
+      }
+      if (searchTerm.trim()) {
+        const q = searchTerm.trim().toLowerCase();
+        const hit =
+          String(p.proposalNumber || p.proposalId || p.id || '').toLowerCase().includes(q) ||
+          String(p.title || '').toLowerCase().includes(q) ||
+          String(p.category || '').toLowerCase().includes(q) ||
+          String(p.subCategory || '').toLowerCase().includes(q);
+        if (!hit) return false;
+      }
+      return true;
+    });
+    return hasFilter ? filtered : filtered.slice(0, 5);
+  }, [metrics?.proposals, searchTerm, statusFilter, categoryFilter]);
   const ayLabel = activeAcademicYear
     ? (activeAcademicYear.name || activeAcademicYear.academicYear || `${activeAcademicYear.startYear} - ${activeAcademicYear.endYear}`)
     : 'No Active Session';
@@ -87,17 +120,17 @@ export const FacultyDashboardPage = () => {
               </div>
             </div>
 
-            {/* Metric 2: Total Proposed */}
+            {/* Metric 2: Amount Used */}
             <div className="cbm-metric-item">
               <div className="cbm-metric-header">
-                <span className="cbm-metric-label">Total Proposed</span>
+                <span className="cbm-metric-label">Amount Used</span>
                 <div className="cbm-metric-icon">
                   <FileText size={15} />
                 </div>
               </div>
               <div>
-                <div className="cbm-metric-value">₹{metrics.totalProposed.toLocaleString('en-IN')}</div>
-                <div className="cbm-metric-supporting">Sum of your submitted proposals</div>
+                <div className="cbm-metric-value">₹{Number(metrics.amountUsed ?? metrics.approvedAmount ?? 0).toLocaleString('en-IN')}</div>
+                <div className="cbm-metric-supporting">Approved reservations &amp; settled expenses</div>
               </div>
             </div>
 
@@ -161,6 +194,44 @@ export const FacultyDashboardPage = () => {
             </button>
           </div>
 
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 170px), 1fr))', gap: 10, marginBottom: 12 }}>
+            <div style={{ position: 'relative' }}>
+              <Search size={14} style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', color: 'var(--slate-400)' }} />
+              <input
+                type="text"
+                placeholder="Search proposal, event, ref..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="cbm-input"
+                style={{ height: 34, paddingLeft: 32, fontSize: 12.5 }}
+              />
+            </div>
+
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="cbm-select"
+              style={{ height: 34, fontSize: 12.5 }}
+            >
+              <option value="All">All Categories</option>
+              {distinctCategories.map((c) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </select>
+
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="cbm-select"
+              style={{ height: 34, fontSize: 12.5 }}
+            >
+              <option value="All">All Statuses</option>
+              <option value="Pending">Pending</option>
+              <option value="Approved">Approved</option>
+              <option value="Rejected">Rejected</option>
+            </select>
+          </div>
+
           <div className="cbm-table-container">
             <table className="cbm-table">
               <thead>
@@ -176,22 +247,26 @@ export const FacultyDashboardPage = () => {
               <tbody>
                 {loading ? (
                   <TableSkeleton rows={3} columns={6} />
-                ) : metrics.proposals.length === 0 ? (
+                ) : filteredRecentProposals.length === 0 ? (
                   <tr>
                     <td colSpan={6} style={{ textAlign: 'center', padding: '16px 14px', color: 'var(--text-muted)' }}>
-                      <p style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>No proposals submitted yet.</p>
-                      <button
-                        onClick={() => navigate('/faculty/proposal/new')}
-                        className="cbm-btn cbm-btn-primary cbm-btn-sm"
-                        style={{ height: 28, fontSize: 11.5 }}
-                      >
-                        <Plus size={13} />
-                        <span>Create Your First Proposal</span>
-                      </button>
+                      <p style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>
+                        {metrics.proposals.length === 0 ? 'No proposals submitted yet.' : 'No proposals match your current filter.'}
+                      </p>
+                      {metrics.proposals.length === 0 && (
+                        <button
+                          onClick={() => navigate('/faculty/proposal/new')}
+                          className="cbm-btn cbm-btn-primary cbm-btn-sm"
+                          style={{ height: 28, fontSize: 11.5 }}
+                        >
+                          <Plus size={13} />
+                          <span>Create Your First Proposal</span>
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ) : (
-                  metrics.proposals.slice(0, 5).map((prop) => (
+                  filteredRecentProposals.map((prop) => (
                     <tr key={prop.dbId || prop.id}>
                       <td>
                         <div style={{ color: 'var(--text-heading)', fontWeight: 600 }}>{prop.title}</div>

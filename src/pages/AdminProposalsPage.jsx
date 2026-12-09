@@ -16,7 +16,8 @@ import {
   Receipt,
   AlertTriangle,
   FileSpreadsheet,
-  Loader2
+  Loader2,
+  Search
 } from 'lucide-react';
 
 export const AdminProposalsPage = () => {
@@ -24,6 +25,7 @@ export const AdminProposalsPage = () => {
   const {
     proposals,
     categories,
+    academicYears,
     transactions,
     activeAcademicYear,
     acceptProposal,
@@ -35,6 +37,9 @@ export const AdminProposalsPage = () => {
 
   const [isExporting, setIsExporting] = useState(false);
   const [filterStatus, setFilterStatus] = useState('All');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('All');
+  const [academicYearFilter, setAcademicYearFilter] = useState('All');
   const [selectedProposal, setSelectedProposal] = useState(null);
   const [adminRemarks, setAdminRemarks] = useState('');
   const [actionLoadingId, setActionLoadingId] = useState(null);
@@ -77,8 +82,30 @@ export const AdminProposalsPage = () => {
     }
   };
 
+  const distinctCategories = useMemo(() => {
+    const names = new Set();
+    (categories || []).forEach((c) => { if (c?.name) names.add(c.name); });
+    (proposals || []).forEach((p) => { if (p?.category) names.add(p.category); });
+    return Array.from(names).sort();
+  }, [categories, proposals]);
+
   // Filter proposals
   const filteredProposals = proposals.filter((p) => {
+    if (academicYearFilter !== 'All' && p.academicYearId !== academicYearFilter) return false;
+    if (categoryFilter !== 'All' && String(p.category || '').toLowerCase() !== categoryFilter.toLowerCase()) return false;
+
+    if (searchTerm.trim()) {
+      const q = searchTerm.trim().toLowerCase();
+      const hit =
+        String(p.proposalNumber || p.proposalId || p.id || '').toLowerCase().includes(q) ||
+        String(p.title || '').toLowerCase().includes(q) ||
+        String(p.facultyName || '').toLowerCase().includes(q) ||
+        String(p.facultyEmail || '').toLowerCase().includes(q) ||
+        String(p.category || '').toLowerCase().includes(q) ||
+        String(p.subCategory || '').toLowerCase().includes(q);
+      if (!hit) return false;
+    }
+
     if (filterStatus === 'All') return true;
 
     const normStatus = (p.status || '').toLowerCase();
@@ -300,30 +327,70 @@ export const AdminProposalsPage = () => {
             </div>
           </div>
 
-          {/* Status Filter */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-heading)', display: 'flex', alignItems: 'center', gap: 5 }}>
-              <Filter size={14} style={{ color: 'var(--slate-500)' }} /> Filter:
-            </span>
-            {['All', 'Pending', 'Accepted', 'Pending Admin Review', 'Settled', 'Rejected'].map((st) => (
-              <button
-                key={st}
-                onClick={() => setFilterStatus(st)}
-                style={{
-                  padding: '6px 12px',
-                  borderRadius: 'var(--radius-sm)',
-                  fontSize: 12.5,
-                  fontWeight: filterStatus === st ? 600 : 500,
-                  backgroundColor: filterStatus === st ? 'var(--primary)' : 'var(--bg-surface)',
-                  color: filterStatus === st ? '#FFFFFF' : 'var(--text-body)',
-                  border: filterStatus === st ? '1px solid var(--primary)' : '1px solid var(--border)',
-                  cursor: 'pointer',
-                  transition: 'all 0.15s ease'
-                }}
+          {/* Status & Search Filter Toolbar */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-heading)', display: 'flex', alignItems: 'center', gap: 5 }}>
+                <Filter size={14} style={{ color: 'var(--slate-500)' }} /> Filter:
+              </span>
+              {['All', 'Pending', 'Accepted', 'Pending Admin Review', 'Settled', 'Rejected'].map((st) => (
+                <button
+                  key={st}
+                  onClick={() => setFilterStatus(st)}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: 'var(--radius-sm)',
+                    fontSize: 12.5,
+                    fontWeight: filterStatus === st ? 600 : 500,
+                    backgroundColor: filterStatus === st ? 'var(--primary)' : 'var(--bg-surface)',
+                    color: filterStatus === st ? '#FFFFFF' : 'var(--text-body)',
+                    border: filterStatus === st ? '1px solid var(--primary)' : '1px solid var(--border)',
+                    cursor: 'pointer',
+                    transition: 'all 0.15s ease'
+                  }}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))', gap: 10 }}>
+              <div style={{ position: 'relative' }}>
+                <Search size={14} style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', color: 'var(--slate-400)' }} />
+                <input
+                  type="text"
+                  placeholder="Search ref no, faculty, event..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="cbm-input"
+                  style={{ height: 36, paddingLeft: 32, fontSize: 12.5 }}
+                />
+              </div>
+
+              <select
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                className="cbm-select"
+                style={{ height: 36, fontSize: 12.5 }}
               >
-                {st}
-              </button>
-            ))}
+                <option value="All">All Categories</option>
+                {distinctCategories.map((catName) => (
+                  <option key={catName} value={catName}>{catName}</option>
+                ))}
+              </select>
+
+              <select
+                value={academicYearFilter}
+                onChange={(e) => setAcademicYearFilter(e.target.value)}
+                className="cbm-select"
+                style={{ height: 36, fontSize: 12.5 }}
+              >
+                <option value="All">All Academic Years</option>
+                {(academicYears || []).map((ay) => (
+                  <option key={ay.id} value={ay.id}>{ay.name || ay.academicYear}</option>
+                ))}
+              </select>
+            </div>
           </div>
 
           {/* Proposals Table */}

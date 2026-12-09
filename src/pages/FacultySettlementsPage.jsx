@@ -16,7 +16,9 @@ import {
   X,
   Trash2,
   Loader2,
-  ShieldCheck
+  ShieldCheck,
+  Search,
+  Filter
 } from 'lucide-react';
 
 const ALLOWED_EXTENSIONS = new Set(['pdf', 'jpg', 'jpeg', 'png', 'webp', 'xls', 'xlsx', 'csv']);
@@ -74,6 +76,13 @@ export const FacultySettlementsPage = () => {
   const [docLoadingId, setDocLoadingId] = useState(null);
   const [previewDoc, setPreviewDoc] = useState(null);
 
+  // Table Filters
+  const [eligibleSearch, setEligibleSearch] = useState('');
+  const [eligibleCategory, setEligibleCategory] = useState('All');
+  const [historySearch, setHistorySearch] = useState('');
+  const [historyStatus, setHistoryStatus] = useState('All');
+  const [historyCategory, setHistoryCategory] = useState('All');
+
   // Only use local derivation when the /api/settlements/eligible response has not loaded (null),
   // never overriding a genuine empty array ([]), and filter strictly to the logged-in faculty + active AY.
   const eligibleList = useMemo(() => {
@@ -116,6 +125,55 @@ export const FacultySettlementsPage = () => {
     () => (settlements || []).filter((s) => s.status === 'Accepted').length,
     [settlements]
   );
+
+  const eligibleCategories = useMemo(() => {
+    const names = new Set();
+    eligibleList.forEach((p) => { if (p.category) names.add(p.category); });
+    return Array.from(names).sort();
+  }, [eligibleList]);
+
+  const filteredEligibleList = useMemo(() => {
+    return eligibleList.filter((p) => {
+      if (eligibleCategory !== 'All' && String(p.category || '').toLowerCase() !== eligibleCategory.toLowerCase()) {
+        return false;
+      }
+      if (eligibleSearch.trim()) {
+        const q = eligibleSearch.trim().toLowerCase();
+        const hit =
+          String(p.proposalNumber || '').toLowerCase().includes(q) ||
+          String(p.title || '').toLowerCase().includes(q) ||
+          String(p.category || '').toLowerCase().includes(q) ||
+          String(p.subCategory || '').toLowerCase().includes(q);
+        if (!hit) return false;
+      }
+      return true;
+    });
+  }, [eligibleList, eligibleCategory, eligibleSearch]);
+
+  const historyCategories = useMemo(() => {
+    const names = new Set();
+    (settlements || []).forEach((s) => { if (s.categoryName) names.add(s.categoryName); });
+    return Array.from(names).sort();
+  }, [settlements]);
+
+  const filteredSettlements = useMemo(() => {
+    return (settlements || []).filter((s) => {
+      if (historyStatus !== 'All' && s.status !== historyStatus) return false;
+      if (historyCategory !== 'All' && String(s.categoryName || '').toLowerCase() !== historyCategory.toLowerCase()) {
+        return false;
+      }
+      if (historySearch.trim()) {
+        const q = historySearch.trim().toLowerCase();
+        const hit =
+          String(s.proposalNumber || '').toLowerCase().includes(q) ||
+          String(s.eventName || '').toLowerCase().includes(q) ||
+          String(s.categoryName || '').toLowerCase().includes(q) ||
+          String(s.subCategory || '').toLowerCase().includes(q);
+        if (!hit) return false;
+      }
+      return true;
+    });
+  }, [settlements, historyStatus, historyCategory, historySearch]);
 
   const openSubmitModal = (prop) => {
     setSelectedEligible(prop);
@@ -346,8 +404,34 @@ export const FacultySettlementsPage = () => {
               </p>
             </div>
             <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-muted)' }}>
-              {eligibleList.length} Eligible
+              {filteredEligibleList.length} of {eligibleList.length} Eligible
             </span>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 10, marginBottom: 12 }}>
+            <div style={{ position: 'relative' }}>
+              <Search size={14} style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', color: 'var(--slate-400)' }} />
+              <input
+                type="text"
+                placeholder="Search ref no, event, category..."
+                value={eligibleSearch}
+                onChange={(e) => setEligibleSearch(e.target.value)}
+                className="cbm-input"
+                style={{ height: 36, paddingLeft: 32, fontSize: 12.5 }}
+              />
+            </div>
+
+            <select
+              value={eligibleCategory}
+              onChange={(e) => setEligibleCategory(e.target.value)}
+              className="cbm-select"
+              style={{ height: 36, fontSize: 12.5 }}
+            >
+              <option value="All">All Categories</option>
+              {eligibleCategories.map((cat) => (
+                <option key={cat} value={cat}>{cat}</option>
+              ))}
+            </select>
           </div>
 
           <div className="cbm-table-container">
@@ -365,14 +449,16 @@ export const FacultySettlementsPage = () => {
               <tbody>
                 {loading ? (
                   <TableSkeleton rows={3} columns={6} />
-                ) : eligibleList.length === 0 ? (
+                ) : filteredEligibleList.length === 0 ? (
                   <tr>
                     <td colSpan={6} style={{ textAlign: 'center', padding: '20px 14px', color: 'var(--text-muted)' }}>
-                      All of your approved proposals already have a settlement submitted or finalized.
+                      {eligibleList.length === 0
+                        ? 'All of your approved proposals already have a settlement submitted or finalized.'
+                        : 'No eligible proposals match your current filter.'}
                     </td>
                   </tr>
                 ) : (
-                  eligibleList.map((prop) => (
+                  filteredEligibleList.map((prop) => (
                     <tr key={prop.id}>
                       <td>
                         <div style={{ fontWeight: 600, color: 'var(--text-heading)' }}>{prop.title}</div>
@@ -432,8 +518,61 @@ export const FacultySettlementsPage = () => {
               </p>
             </div>
             <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-muted)' }}>
-              {(settlements || []).length} Record{(settlements || []).length === 1 ? '' : 's'}
+              {filteredSettlements.length} of {(settlements || []).length} Record{(settlements || []).length === 1 ? '' : 's'}
             </span>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-heading)', display: 'flex', alignItems: 'center', gap: 5 }}>
+                <Filter size={14} style={{ color: 'var(--slate-500)' }} /> Status:
+              </span>
+              {['All', 'Pending Admin Review', 'Accepted'].map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setHistoryStatus(st)}
+                  style={{
+                    padding: '5px 11px',
+                    borderRadius: 'var(--radius-sm)',
+                    fontSize: 12,
+                    fontWeight: historyStatus === st ? 600 : 500,
+                    backgroundColor: historyStatus === st ? 'var(--primary)' : 'var(--bg-surface)',
+                    color: historyStatus === st ? '#FFFFFF' : 'var(--text-body)',
+                    border: historyStatus === st ? '1px solid var(--primary)' : '1px solid var(--border)',
+                    cursor: 'pointer'
+                  }}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 10 }}>
+              <div style={{ position: 'relative' }}>
+                <Search size={14} style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', color: 'var(--slate-400)' }} />
+                <input
+                  type="text"
+                  placeholder="Search ref no, event, category..."
+                  value={historySearch}
+                  onChange={(e) => setHistorySearch(e.target.value)}
+                  className="cbm-input"
+                  style={{ height: 36, paddingLeft: 32, fontSize: 12.5 }}
+                />
+              </div>
+
+              <select
+                value={historyCategory}
+                onChange={(e) => setHistoryCategory(e.target.value)}
+                className="cbm-select"
+                style={{ height: 36, fontSize: 12.5 }}
+              >
+                <option value="All">All Categories</option>
+                {historyCategories.map((cat) => (
+                  <option key={cat} value={cat}>{cat}</option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div className="cbm-table-container">
@@ -451,14 +590,16 @@ export const FacultySettlementsPage = () => {
               <tbody>
                 {loading ? (
                   <TableSkeleton rows={3} columns={6} />
-                ) : (settlements || []).length === 0 ? (
+                ) : filteredSettlements.length === 0 ? (
                   <tr>
                     <td colSpan={6} style={{ textAlign: 'center', padding: '20px 14px', color: 'var(--text-muted)' }}>
-                      No settlements submitted yet.
+                      {(settlements || []).length === 0
+                        ? 'No settlements submitted yet.'
+                        : 'No settlements match your current filters.'}
                     </td>
                   </tr>
                 ) : (
-                  (settlements || []).map((s) => (
+                  filteredSettlements.map((s) => (
                     <tr key={s.id}>
                       <td>
                         <div style={{ fontWeight: 600, color: 'var(--text-heading)' }}>{s.eventName}</div>
@@ -915,7 +1056,7 @@ export const FacultySettlementsPage = () => {
                 </div>
 
                 {viewingSettlement.facultyRemarks && (
-                  <div style={{ padding: 10, borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)', backgroundColor: '#FFFFFF' }}>
+                  <div style={{ padding: 10, borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)', backgroundColor: 'var(--bg-page)' }}>
                     <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Your Remarks</span>
                     <p style={{ margin: '4px 0 0 0', fontSize: 12.5 }}>{viewingSettlement.facultyRemarks}</p>
                   </div>

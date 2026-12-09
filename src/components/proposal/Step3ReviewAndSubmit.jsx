@@ -544,7 +544,7 @@ export const Step3ReviewAndSubmit = ({
           </div>
 
           {/* SECTION 3: BUDGET & FUNDING SUMMARY */}
-          <div style={{ padding: '10px 14px', borderRadius: 'var(--radius-md)', backgroundColor: '#FFFFFF', border: '1.5px solid var(--gold-border)' }}>
+          <div style={{ padding: '10px 14px', borderRadius: 'var(--radius-md)', backgroundColor: '#FAFAFA', border: '1.5px solid var(--gold-border)' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, paddingBottom: 6, borderBottom: '1px solid var(--border)' }}>
               <h3 style={{ margin: 0, fontSize: 12.5, fontWeight: 700, color: 'var(--text-heading)', display: 'flex', alignItems: 'center', gap: 6 }}>
                 <Receipt size={14} color="var(--primary)" />
@@ -579,7 +579,7 @@ export const Step3ReviewAndSubmit = ({
 
               {/* Budget Justification (Displayed only when provided) */}
               {budgetRemarks && budgetRemarks.trim() && (
-                <div style={{ padding: '6px 10px', borderRadius: 'var(--radius-sm)', backgroundColor: '#FAFAFA', border: '1px solid var(--border)', fontSize: 11.5 }}>
+                <div style={{ padding: '6px 10px', borderRadius: 'var(--radius-sm)', backgroundColor: '#FFFFFF', border: '1px solid var(--border)', fontSize: 11.5 }}>
                   <span style={{ fontWeight: 600, color: 'var(--text-muted)' }}>Remarks: </span>
                   <span style={{ color: 'var(--text-body)' }}>{budgetRemarks}</span>
                 </div>

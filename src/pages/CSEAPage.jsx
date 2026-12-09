@@ -1,11 +1,14 @@
-import React from 'react';
+import React, { useState, useMemo } from 'react';
 import { DashboardLayout } from '../components/layout/DashboardLayout';
 import { Badge } from '../components/common/Badge';
-import { UserCheck, Shield } from 'lucide-react';
+import { UserCheck, Shield, Search } from 'lucide-react';
 import { useBudget } from '../context/BudgetContext';
 
 export const CSEAPage = () => {
   const { categories, activeAcademicYear, proposals } = useBudget();
+  const [searchTerm, setSearchTerm] = useState('');
+  const [subcatFilter, setSubcatFilter] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('All');
 
   // Find CSEA category from active academic year or budget categories
   const activeCategories = (activeAcademicYear?.categories && activeAcademicYear.categories.length > 0)
@@ -39,6 +42,32 @@ export const CSEAPage = () => {
   const spentPercent = allocated > 0 ? ((spent / allocated) * 100).toFixed(1) : '0';
 
   const ayLabel = activeAcademicYear?.name || activeAcademicYear?.academicYear || 'No Active Academic Year';
+
+  const distinctSubcategories = useMemo(() => {
+    const set = new Set();
+    cseaProposals.forEach((p) => { if (p.subCategory) set.add(p.subCategory); });
+    return Array.from(set).sort();
+  }, [cseaProposals]);
+
+  const filteredCseaProposals = useMemo(() => {
+    return cseaProposals.filter((p) => {
+      if (subcatFilter !== 'All' && String(p.subCategory || '').toLowerCase() !== subcatFilter.toLowerCase()) {
+        return false;
+      }
+      if (statusFilter !== 'All' && String(p.status || '').toLowerCase() !== statusFilter.toLowerCase()) {
+        return false;
+      }
+      if (searchTerm.trim()) {
+        const q = searchTerm.trim().toLowerCase();
+        const hit =
+          String(p.title || '').toLowerCase().includes(q) ||
+          String(p.proposalNumber || p.proposalId || p.id || '').toLowerCase().includes(q) ||
+          String(p.subCategory || '').toLowerCase().includes(q);
+        if (!hit) return false;
+      }
+      return true;
+    });
+  }, [cseaProposals, searchTerm, subcatFilter, statusFilter]);
 
   return (
     <DashboardLayout pageTitle="CSEA Association">
@@ -115,8 +144,46 @@ export const CSEAPage = () => {
               </p>
             </div>
             <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)' }}>
-              {cseaProposals.length} Proposals / Activities Logged
+              {filteredCseaProposals.length} of {cseaProposals.length} Proposals Logged
             </span>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 170px), 1fr))', gap: 10, marginBottom: 12 }}>
+            <div style={{ position: 'relative' }}>
+              <Search size={14} style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', color: 'var(--slate-400)' }} />
+              <input
+                type="text"
+                placeholder="Search activity, ref no..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="cbm-input"
+                style={{ height: 34, paddingLeft: 32, fontSize: 12.5 }}
+              />
+            </div>
+
+            <select
+              value={subcatFilter}
+              onChange={(e) => setSubcatFilter(e.target.value)}
+              className="cbm-select"
+              style={{ height: 34, fontSize: 12.5 }}
+            >
+              <option value="All">All Subcategories</option>
+              {distinctSubcategories.map((sub) => (
+                <option key={sub} value={sub}>{sub}</option>
+              ))}
+            </select>
+
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="cbm-select"
+              style={{ height: 34, fontSize: 12.5 }}
+            >
+              <option value="All">All Statuses</option>
+              <option value="Pending">Pending</option>
+              <option value="Approved">Approved</option>
+              <option value="Rejected">Rejected</option>
+            </select>
           </div>
 
           <div className="cbm-table-container">
@@ -131,14 +198,16 @@ export const CSEAPage = () => {
                 </tr>
               </thead>
               <tbody>
-                {cseaProposals.length === 0 ? (
+                {filteredCseaProposals.length === 0 ? (
                   <tr>
                     <td colSpan={5} style={{ textAlign: 'center', padding: '16px 14px', color: 'var(--text-muted)' }}>
-                      No proposals or activities recorded under CSEA Association yet.
+                      {cseaProposals.length === 0
+                        ? 'No proposals or activities recorded under CSEA Association yet.'
+                        : 'No activities match your current filters.'}
                     </td>
                   </tr>
                 ) : (
-                  cseaProposals.map((prop, i) => (
+                  filteredCseaProposals.map((prop, i) => (
                     <tr key={prop.dbId || prop.id || i}>
                       <td>
                         <div style={{ fontWeight: 600, color: 'var(--text-heading)' }}>

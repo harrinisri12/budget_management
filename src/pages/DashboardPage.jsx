@@ -1,5 +1,4 @@
-import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useMemo } from 'react';
 import { DashboardLayout } from '../components/layout/DashboardLayout';
 import { TransactionTable } from '../components/dashboard/TransactionTable';
 import { useBudget } from '../context/BudgetContext';
@@ -10,10 +9,7 @@ import {
   Building,
   Activity,
   Layers,
-  Receipt,
-  CheckCircle2,
-  AlertTriangle,
-  ArrowUpRight
+  Search
 } from 'lucide-react';
 
 const formatCurrency = (val) => {
@@ -24,8 +20,9 @@ const formatCurrency = (val) => {
 };
 
 export const DashboardPage = () => {
-  const navigate = useNavigate();
   const { kpis, proposals, settlements, transactions, activeAcademicYear, categories } = useBudget();
+  const [categorySearch, setCategorySearch] = useState('');
+  const [categoryHealthFilter, setCategoryHealthFilter] = useState('All');
 
   // 1. TOTAL BUDGET: Active academic year real database budget
   const totalBudget = Number(activeAcademicYear?.budget ?? activeAcademicYear?.annualBudget ?? kpis.totalBudget ?? 0);
@@ -160,6 +157,19 @@ export const DashboardPage = () => {
     };
   });
 
+  const filteredCategorySummaries = useMemo(() => {
+    return categorySummaries.filter((cat) => {
+      if (categoryHealthFilter === 'Within Budget' && cat.remainingBudget < 0) return false;
+      if (categoryHealthFilter === 'Overspent' && cat.remainingBudget >= 0) return false;
+      if (categoryHealthFilter === 'Has Reservations' && cat.reservedAmount <= 0) return false;
+      if (categorySearch.trim()) {
+        const q = categorySearch.trim().toLowerCase();
+        if (!String(cat.name || '').toLowerCase().includes(q)) return false;
+      }
+      return true;
+    });
+  }, [categorySummaries, categorySearch, categoryHealthFilter]);
+
 
 
   return (
@@ -264,6 +274,32 @@ export const DashboardPage = () => {
             </div>
           </div>
 
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))', gap: 10, marginBottom: 12 }}>
+            <div style={{ position: 'relative' }}>
+              <Search size={14} style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', color: 'var(--slate-400)' }} />
+              <input
+                type="text"
+                placeholder="Search category..."
+                value={categorySearch}
+                onChange={(e) => setCategorySearch(e.target.value)}
+                className="cbm-input"
+                style={{ height: 34, paddingLeft: 32, fontSize: 12.5 }}
+              />
+            </div>
+
+            <select
+              value={categoryHealthFilter}
+              onChange={(e) => setCategoryHealthFilter(e.target.value)}
+              className="cbm-select"
+              style={{ height: 34, fontSize: 12.5 }}
+            >
+              <option value="All">All Category Statuses</option>
+              <option value="Within Budget">Within Budget</option>
+              <option value="Overspent">Overspent</option>
+              <option value="Has Reservations">Has Reserved Proposals</option>
+            </select>
+          </div>
+
           <div className="cbm-table-container">
             <table className="cbm-table">
               <thead>
@@ -277,14 +313,16 @@ export const DashboardPage = () => {
                 </tr>
               </thead>
               <tbody>
-                {categorySummaries.length === 0 ? (
+                {filteredCategorySummaries.length === 0 ? (
                   <tr>
                     <td colSpan={6} style={{ textAlign: 'center', padding: '16px', color: 'var(--text-muted)' }}>
-                      No categories configured for the active academic session.
+                      {categorySummaries.length === 0
+                        ? 'No categories configured for the active academic session.'
+                        : 'No categories match your current filter.'}
                     </td>
                   </tr>
                 ) : (
-                  categorySummaries.map((cat) => (
+                  filteredCategorySummaries.map((cat) => (
                     <tr key={cat.id || cat.name}>
                       <td style={{ fontWeight: 600, color: 'var(--text-heading)' }}>
                         {cat.name}

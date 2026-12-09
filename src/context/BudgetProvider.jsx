@@ -1301,6 +1301,7 @@ export const BudgetProvider = ({ children }) => {
       availableBalance: annualQuota,
       totalProposed,
       approvedAmount: committedAmount,
+      amountUsed: committedAmount,
       remainingBalance,
       proposals: facultyProposals,
       awaitingSettlementProposals,

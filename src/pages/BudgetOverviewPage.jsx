@@ -1,12 +1,14 @@
-import React from 'react';
+import React, { useState, useMemo } from 'react';
 import { DashboardLayout } from '../components/layout/DashboardLayout';
 import { Badge } from '../components/common/Badge';
-import { Download } from 'lucide-react';
+import { Download, Search } from 'lucide-react';
 import { Button } from '../components/common/Button';
 import { useBudget } from '../context/BudgetContext';
 
 export const BudgetOverviewPage = () => {
   const { categories, activeAcademicYear, proposals, transactions, showToast } = useBudget();
+  const [searchTerm, setSearchTerm] = useState('');
+  const [spendingFilter, setSpendingFilter] = useState('All');
 
   const ayCategories = (activeAcademicYear?.categories && activeAcademicYear.categories.length > 0)
     ? activeAcademicYear.categories
@@ -81,6 +83,19 @@ export const BudgetOverviewPage = () => {
   const totalAllocated = unitsData.reduce((sum, u) => sum + u.allocated, 0);
   const totalSpent = unitsData.reduce((sum, u) => sum + u.spent, 0);
 
+  const filteredUnitsData = useMemo(() => {
+    return unitsData.filter((u) => {
+      if (spendingFilter === 'Has Spending' && u.spent <= 0) return false;
+      if (spendingFilter === 'Unused' && u.spent > 0) return false;
+      if (spendingFilter === 'Overspent' && u.remaining >= 0) return false;
+      if (searchTerm.trim()) {
+        const q = searchTerm.trim().toLowerCase();
+        if (!String(u.unit || '').toLowerCase().includes(q)) return false;
+      }
+      return true;
+    });
+  }, [unitsData, searchTerm, spendingFilter]);
+
   const handleExport = () => {
     const headers = ['Category / Unit', 'Subcategories Count', 'Allocated Quota (INR)', 'Disbursed Amount (INR)', 'Remaining Quota (INR)', 'Utilization %', 'Proposals Logged'];
     const rows = unitsData.map(u => [
@@ -137,8 +152,34 @@ export const BudgetOverviewPage = () => {
               </p>
             </div>
             <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-muted)' }}>
-              {unitsData.length} Categories Monitored
+              {filteredUnitsData.length} of {unitsData.length} Categories
             </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))', gap: 10, marginBottom: 12 }}>
+            <div style={{ position: 'relative' }}>
+              <Search size={14} style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', color: 'var(--slate-400)' }} />
+              <input
+                type="text"
+                placeholder="Search category..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="cbm-input"
+                style={{ height: 36, paddingLeft: 32, fontSize: 12.5 }}
+              />
+            </div>
+
+            <select
+              value={spendingFilter}
+              onChange={(e) => setSpendingFilter(e.target.value)}
+              className="cbm-select"
+              style={{ height: 36, fontSize: 12.5 }}
+            >
+              <option value="All">All Utilization States</option>
+              <option value="Has Spending">Has Spending / Reservations</option>
+              <option value="Unused">Unused (₹0 Spent)</option>
+              <option value="Overspent">Overspent</option>
+            </select>
           </div>
 
           <div className="cbm-table-container">
@@ -154,14 +195,16 @@ export const BudgetOverviewPage = () => {
                 </tr>
               </thead>
               <tbody>
-                {unitsData.length === 0 ? (
+                {filteredUnitsData.length === 0 ? (
                   <tr>
                     <td colSpan={6} style={{ textAlign: 'center', padding: '24px', color: 'var(--text-muted)' }}>
-                      No categories configured for the active academic year yet.
+                      {unitsData.length === 0
+                        ? 'No categories configured for the active academic year yet.'
+                        : 'No categories match your current filter.'}
                     </td>
                   </tr>
                 ) : (
-                  unitsData.map((item) => (
+                  filteredUnitsData.map((item) => (
                     <tr key={item.id || item.unit}>
                       <td>
                         <div style={{ fontWeight: 600, color: 'var(--text-heading)' }}>

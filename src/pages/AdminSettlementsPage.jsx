@@ -556,7 +556,7 @@ export const AdminSettlementsPage = () => {
                 </div>
 
                 {/* Settlement Financial Comparison */}
-                <div style={{ padding: 12, borderRadius: 'var(--radius-sm)', backgroundColor: '#FFFFFF', border: '1px solid var(--border)' }}>
+                <div style={{ padding: 12, borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--bg-page)', border: '1px solid var(--border)' }}>
                   <span style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', display: 'block', marginBottom: 8 }}>
                     Settlement Details
                   </span>

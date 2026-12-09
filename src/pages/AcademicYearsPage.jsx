@@ -1992,7 +1992,7 @@ export const AcademicYearsPage = () => {
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxHeight: 300, overflowY: 'auto' }}>
                       {viewingYear.categories.map((cat, i) => (
-                        <div key={i} style={{ padding: '10px 14px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)', backgroundColor: 'var(--bg-surface)' }}>
+                        <div key={i} style={{ padding: '10px 14px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)', backgroundColor: 'var(--bg-page)' }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                             <span style={{ fontWeight: 700, color: 'var(--text-heading)', fontSize: 13 }}>
                               {cat.name}
@@ -2009,7 +2009,7 @@ export const AcademicYearsPage = () => {
                                   style={{
                                     padding: '2px 6px',
                                     borderRadius: 3,
-                                    backgroundColor: 'var(--bg-page)',
+                                    backgroundColor: 'var(--bg-surface)',
                                     border: '1px solid var(--border)',
                                     fontSize: 11,
                                     fontWeight: 600,

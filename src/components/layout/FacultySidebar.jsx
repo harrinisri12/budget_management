@@ -69,16 +69,7 @@ export const FacultySidebar = ({ isMobileOpen, setIsMobileOpen }) => {
 
       <aside className={`cbm-sidebar ${isMobileOpen ? 'mobile-show' : ''}`}>
         {/* Sidebar Brand Header */}
-        <div
-          style={{
-            padding: '18px 20px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            borderBottom: '1px solid var(--border)',
-            flexShrink: 0
-          }}
-        >
+        <div className="cbm-sidebar-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <div
               style={{

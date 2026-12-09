@@ -9,6 +9,7 @@ import {
   Plus,
   Eye,
   Search,
+  Filter,
   CheckCircle2,
   Clock,
   Calendar
@@ -21,13 +22,41 @@ export const FacultyProposalsPage = () => {
 
   const metrics = getFacultyMetrics(user?.email);
   const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState('All');
+  const [categoryFilter, setCategoryFilter] = useState('All');
   const [selectedProposal, setSelectedProposal] = useState(null);
 
   const proposals = useMemo(() => metrics?.proposals || [], [metrics?.proposals]);
 
+  const distinctCategories = useMemo(() => {
+    const names = new Set();
+    proposals.forEach((p) => { if (p.category) names.add(p.category); });
+    return Array.from(names).sort();
+  }, [proposals]);
+
   const filteredProposals = useMemo(() => {
     return proposals.filter((p) => {
-      const term = searchTerm.toLowerCase();
+      if (categoryFilter !== 'All' && String(p.category || '').toLowerCase() !== categoryFilter.toLowerCase()) {
+        return false;
+      }
+
+      if (statusFilter !== 'All') {
+        const normStatus = String(p.status || '').toLowerCase();
+        const workflowStatus = p.settlementWorkflowStatus;
+        const normSettlement = String(p.settlementStatus || '').toLowerCase();
+        const isSettled = workflowStatus === 'Accepted' || normSettlement === 'settled';
+        const isPendingSettlement =
+          workflowStatus === 'Pending Admin Review' || normSettlement === 'pending_settlement';
+
+        if (statusFilter === 'Pending' && !['pending', 'under review'].includes(normStatus)) return false;
+        if (statusFilter === 'Approved' && !['approved', 'accepted'].includes(normStatus)) return false;
+        if (statusFilter === 'Pending Admin Review' && !isPendingSettlement) return false;
+        if (statusFilter === 'Settled' && !isSettled) return false;
+        if (statusFilter === 'Rejected' && normStatus !== 'rejected') return false;
+      }
+
+      if (!searchTerm.trim()) return true;
+      const term = searchTerm.trim().toLowerCase();
       const idStr = String(p.proposalNumber || p.proposalId || p.id || '').toLowerCase();
       const titleStr = String(p.title || '').toLowerCase();
       const catStr = String(p.category || '').toLowerCase();
@@ -44,7 +73,7 @@ export const FacultyProposalsPage = () => {
         settlementStr.includes(term)
       );
     });
-  }, [proposals, searchTerm]);
+  }, [proposals, searchTerm, statusFilter, categoryFilter]);
 
   return (
     <FacultyLayout pageTitle="My Proposals">
@@ -85,26 +114,67 @@ export const FacultyProposalsPage = () => {
             </div>
           </div>
 
-          {/* Search bar */}
-          <div style={{ marginBottom: 16, maxWidth: 360, width: '100%', position: 'relative' }}>
-            <Search
-              size={14}
-              style={{
-                position: 'absolute',
-                left: 11,
-                top: '50%',
-                transform: 'translateY(-50%)',
-                color: 'var(--slate-400)'
-              }}
-            />
-            <input
-              type="text"
-              placeholder="Search reference no, event, category, status..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="cbm-input"
-              style={{ height: 38, paddingLeft: 34, fontSize: 13 }}
-            />
+          {/* Search, Status & Category Filter Toolbar */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-heading)', display: 'flex', alignItems: 'center', gap: 5 }}>
+                <Filter size={14} style={{ color: 'var(--slate-500)' }} /> Status:
+              </span>
+              {['All', 'Pending', 'Approved', 'Pending Admin Review', 'Settled', 'Rejected'].map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setStatusFilter(st)}
+                  style={{
+                    padding: '5px 11px',
+                    borderRadius: 'var(--radius-sm)',
+                    fontSize: 12,
+                    fontWeight: statusFilter === st ? 600 : 500,
+                    backgroundColor: statusFilter === st ? 'var(--primary)' : 'var(--bg-surface)',
+                    color: statusFilter === st ? '#FFFFFF' : 'var(--text-body)',
+                    border: statusFilter === st ? '1px solid var(--primary)' : '1px solid var(--border)',
+                    cursor: 'pointer'
+                  }}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 10 }}>
+              <div style={{ position: 'relative' }}>
+                <Search
+                  size={14}
+                  style={{
+                    position: 'absolute',
+                    left: 11,
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    color: 'var(--slate-400)'
+                  }}
+                />
+                <input
+                  type="text"
+                  placeholder="Search reference no, event, category, status..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="cbm-input"
+                  style={{ height: 36, paddingLeft: 34, fontSize: 12.5 }}
+                />
+              </div>
+
+              <select
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                className="cbm-select"
+                style={{ height: 36, fontSize: 12.5 }}
+              >
+                <option value="All">All Categories</option>
+                {distinctCategories.map((cat) => (
+                  <option key={cat} value={cat}>{cat}</option>
+                ))}
+              </select>
+            </div>
           </div>
 
           {/* Proposals Table with compact non-scrolling columns */}

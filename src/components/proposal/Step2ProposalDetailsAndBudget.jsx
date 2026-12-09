@@ -537,7 +537,7 @@ export const Step2ProposalDetailsAndBudget = ({
                 marginTop: 8,
                 padding: '10px 14px',
                 borderRadius: 'var(--radius-md)',
-                backgroundColor: '#FFFFFF',
+                backgroundColor: '#FAFAFA',
                 border: '1px solid var(--border)'
               }}
             >
@@ -625,7 +625,7 @@ export const Step2ProposalDetailsAndBudget = ({
                 marginTop: 8,
                 padding: '10px 14px',
                 borderRadius: 'var(--radius-md)',
-                backgroundColor: '#FFFFFF',
+                backgroundColor: '#FAFAFA',
                 border: '1px solid var(--border)'
               }}
             >
