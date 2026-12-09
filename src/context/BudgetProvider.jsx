@@ -966,6 +966,7 @@ export const BudgetProvider = ({ children }) => {
                   accepted_at: new Date().toISOString(),
                   accepted_by: userId,
                   settlement_status: 'pending',
+                  reservation_status: 'reserved',
                   admin_remarks: remarks || null,
                   updated_at: new Date().toISOString()
                 })
@@ -1110,30 +1111,6 @@ export const BudgetProvider = ({ children }) => {
     } catch (err) {
       console.error('Error submitting settlement:', err);
       showToast(err.message || 'Error submitting settlement.', 'error');
-      return { success: false, error: err.message };
-    }
-  };
-
-  // Admin: Evidence-based historical reservation reconciliation
-  const reconcileProposalReservation = async (settlementId, { decision, evidenceNote }) => {
-    try {
-      const res = await api.post(`/api/settlements/${encodeURIComponent(settlementId)}/reconcile`, {
-        decision,
-        evidenceNote
-      });
-
-      if (res?.success) {
-        showToast(res.message || 'Historical reservation reconciled.', 'success');
-        await Promise.allSettled([refreshSettlements(), refreshProposals()]);
-        return { success: true, reconciliation: res.reconciliation };
-      }
-
-      const errMsg = res?.error || 'Failed to reconcile historical reservation.';
-      showToast(errMsg, 'error');
-      return { success: false, error: errMsg };
-    } catch (err) {
-      console.error('Error reconciling historical reservation:', err);
-      showToast(err.message || 'Error reconciling reservation.', 'error');
       return { success: false, error: err.message };
     }
   };
@@ -1389,7 +1366,6 @@ export const BudgetProvider = ({ children }) => {
         rejectProposal,
         submitSettlement,
         acceptSettlement,
-        reconcileProposalReservation,
         getSettlementDocumentUrl,
         getFacultyMetrics,
         refreshFaculty,

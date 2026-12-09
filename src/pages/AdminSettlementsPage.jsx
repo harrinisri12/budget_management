@@ -16,7 +16,6 @@ import {
   Search,
   X,
   Loader2,
-  ShieldAlert,
   IndianRupee
 } from 'lucide-react';
 
@@ -48,7 +47,6 @@ export const AdminSettlementsPage = () => {
     academicYears,
     categories,
     acceptSettlement,
-    reconcileProposalReservation,
     getSettlementDocumentUrl,
     loading
   } = useBudget();
@@ -65,11 +63,6 @@ export const AdminSettlementsPage = () => {
   const [confirmAcceptStep, setConfirmAcceptStep] = useState(false);
   const [accepting, setAccepting] = useState(false);
   const [reviewError, setReviewError] = useState('');
-
-  // Historical Reconciliation Form State (only when needsReconciliation is true)
-  const [reconcileDecision, setReconcileDecision] = useState('');
-  const [reconcileNote, setReconcileNote] = useState('');
-  const [reconciling, setReconciling] = useState(false);
 
   // Evidence Preview State
   const [docLoadingId, setDocLoadingId] = useState(null);
@@ -108,7 +101,7 @@ export const AdminSettlementsPage = () => {
     };
   }, [settlements]);
 
-  // Keep reviewing modal synced with latest context data (e.g., right after reconciliation)
+  // Keep reviewing modal synced with latest context data
   const activeReviewSettlement = useMemo(() => {
     if (!reviewing) return null;
     return (settlements || []).find((s) => s.id === reviewing.id) || reviewing;
@@ -119,13 +112,11 @@ export const AdminSettlementsPage = () => {
     setAdminRemarks(s.adminRemarks || '');
     setConfirmAcceptStep(false);
     setReviewError('');
-    setReconcileDecision('');
-    setReconcileNote('');
     setPreviewDoc(null);
   };
 
   const closeReviewModal = () => {
-    if (accepting || reconciling) return;
+    if (accepting) return;
     setReviewing(null);
     setConfirmAcceptStep(false);
     setReviewError('');
@@ -165,45 +156,12 @@ export const AdminSettlementsPage = () => {
     }
   };
 
-  const handleReconcileSubmit = async (e) => {
-    e.preventDefault();
-    if (!activeReviewSettlement || reconciling) return;
-    setReviewError('');
-
-    if (!['reserved', 'not_reserved'].includes(reconcileDecision)) {
-      setReviewError('Please select whether the approved amount was already reserved or not.');
-      return;
-    }
-    if (reconcileNote.trim().length < 10) {
-      setReviewError('Please enter a verification note (at least 10 characters) documenting your check.');
-      return;
-    }
-
-    setReconciling(true);
-    try {
-      const res = await reconcileProposalReservation(activeReviewSettlement.id, {
-        decision: reconcileDecision,
-        evidenceNote: reconcileNote.trim()
-      });
-      if (!res?.success) {
-        setReviewError(res?.error || 'Failed to record reconciliation.');
-      }
-    } finally {
-      setReconciling(false);
-    }
-  };
-
   const handleAcceptConfirmed = async () => {
     if (!isAdmin || !activeReviewSettlement || accepting) return;
     setReviewError('');
 
     if (activeReviewSettlement.status !== 'Pending Admin Review') {
       setReviewError('This settlement has already been accepted.');
-      return;
-    }
-
-    if (activeReviewSettlement.needsReconciliation) {
-      setReviewError('Historical reservation reconciliation must be completed before accepting.');
       return;
     }
 
@@ -240,17 +198,25 @@ export const AdminSettlementsPage = () => {
 
     const willReleaseReservation =
       activeReviewSettlement.hasApprovedTransaction || activeReviewSettlement.reservationStatus === 'reserved';
+    const isVerifiedNotReserved = activeReviewSettlement.reservationStatus === 'not_reserved';
 
-    const projectedSpent = willReleaseReservation
-      ? currentSpent - approved + actual
-      : currentSpent + actual;
+    let projectedSpent = currentSpent;
+    let adjustmentMode = 'legacy_preserved';
+    if (willReleaseReservation) {
+      projectedSpent = currentSpent - approved + actual;
+      adjustmentMode = 'automatic_adjustment';
+    } else if (isVerifiedNotReserved) {
+      projectedSpent = currentSpent + actual;
+      adjustmentMode = 'not_reserved';
+    }
 
     return {
       allocated,
       currentSpent,
       projectedSpent,
       projectedRemaining: allocated - projectedSpent,
-      willReleaseReservation
+      willReleaseReservation,
+      adjustmentMode
     };
   }, [activeReviewSettlement, categories]);
 
@@ -490,14 +456,7 @@ export const AdminSettlementsPage = () => {
                         {formatDateTime(s.submittedAt)}
                       </td>
                       <td>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                          <Badge status={s.status} />
-                          {s.needsReconciliation && (
-                            <span style={{ fontSize: 10, fontWeight: 700, color: '#B45309' }}>
-                              Reconciliation Needed
-                            </span>
-                          )}
-                        </div>
+                        <Badge status={s.status} />
                       </td>
                       <td style={{ textAlign: 'center' }}>
                         <button
@@ -540,7 +499,7 @@ export const AdminSettlementsPage = () => {
                   <button
                     type="button"
                     onClick={closeReviewModal}
-                    disabled={accepting || reconciling}
+                    disabled={accepting}
                     style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: 4 }}
                   >
                     <X size={18} />
@@ -667,7 +626,7 @@ export const AdminSettlementsPage = () => {
                 )}
 
                 {/* Projected Category Budget Impact (for Pending Admin Review) */}
-                {activeReviewSettlement.status === 'Pending Admin Review' && projectedCategoryBalance && !activeReviewSettlement.needsReconciliation && (
+                {activeReviewSettlement.status === 'Pending Admin Review' && projectedCategoryBalance && (
                   <div style={{ padding: '10px 12px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--bg-page)', border: '1px solid var(--border)', fontSize: 12 }}>
                     <span style={{ fontWeight: 700, color: 'var(--text-heading)', display: 'block', marginBottom: 4 }}>
                       Projected Category Impact ({activeReviewSettlement.categoryName})
@@ -688,80 +647,12 @@ export const AdminSettlementsPage = () => {
                         </div>
                       </div>
                     </div>
+                    {projectedCategoryBalance.adjustmentMode === 'legacy_preserved' && (
+                      <p style={{ margin: '6px 0 0 0', fontSize: 11, color: 'var(--text-muted)' }}>
+                        Legacy proposal without a linked reservation transaction: stored category balance is preserved automatically upon acceptance.
+                      </p>
+                    )}
                   </div>
-                )}
-
-                {/* Historical Reservation Reconciliation Panel (only when unverified) */}
-                {activeReviewSettlement.needsReconciliation && (
-                  <form
-                    onSubmit={handleReconcileSubmit}
-                    style={{
-                      padding: 14,
-                      borderRadius: 'var(--radius-sm)',
-                      backgroundColor: 'var(--danger-bg)',
-                      border: '1.5px solid var(--danger-border)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 10
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--danger-text)', fontWeight: 700, fontSize: 13 }}>
-                      <ShieldAlert size={16} />
-                      <span>Historical Reservation Reconciliation Required Before Acceptance</span>
-                    </div>
-                    <p style={{ margin: 0, fontSize: 12, color: 'var(--text-body)', lineHeight: 1.45 }}>
-                      This approved proposal has no linked <code>Approved</code> reservation transaction. Category <strong>{activeReviewSettlement.categoryName}</strong> currently records <strong>₹{Number(activeReviewSettlement.categorySpentAmount || 0).toLocaleString('en-IN')}</strong> in <code>spent_amount</code> (Allocated: <strong>₹{Number(activeReviewSettlement.categoryAllocatedAmount || 0).toLocaleString('en-IN')}</strong>). Verify against departmental records whether ₹{Number(activeReviewSettlement.approvedAmount || 0).toLocaleString('en-IN')} is already included in <code>spent_amount</code>.
-                    </p>
-
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12.5 }}>
-                      <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-                        <input
-                          type="radio"
-                          name="reconcileDecision"
-                          value="reserved"
-                          checked={reconcileDecision === 'reserved'}
-                          onChange={(e) => setReconcileDecision(e.target.value)}
-                        />
-                        <span><strong>Already Reserved:</strong> Approved amount is already included in <code>spent_amount</code> (release ₹{Number(activeReviewSettlement.approvedAmount).toLocaleString('en-IN')} on acceptance).</span>
-                      </label>
-                      <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-                        <input
-                          type="radio"
-                          name="reconcileDecision"
-                          value="not_reserved"
-                          checked={reconcileDecision === 'not_reserved'}
-                          onChange={(e) => setReconcileDecision(e.target.value)}
-                        />
-                        <span><strong>Not Reserved:</strong> Approved amount was never added to <code>spent_amount</code> (add actual expenditure only).</span>
-                      </label>
-                    </div>
-
-                    <div>
-                      <label className="cbm-label" htmlFor="reconcile-evidence-note" style={{ fontSize: 12 }}>
-                        Verification Evidence / Audit Note <span style={{ color: 'var(--danger)' }}>*</span>
-                      </label>
-                      <input
-                        id="reconcile-evidence-note"
-                        type="text"
-                        required
-                        value={reconcileNote}
-                        onChange={(e) => setReconcileNote(e.target.value)}
-                        placeholder="e.g. Verified ASSOCIATION spent_amount ₹5,001 equals 2 prior approved proposals."
-                        className="cbm-input"
-                        style={{ height: 36, fontSize: 12.5, backgroundColor: '#FFFFFF' }}
-                      />
-                    </div>
-
-                    <button
-                      type="submit"
-                      disabled={reconciling}
-                      className="cbm-btn cbm-btn-primary cbm-btn-sm"
-                      style={{ alignSelf: 'flex-start', height: 34, fontSize: 12.5 }}
-                    >
-                      {reconciling ? <Loader2 size={13} className="animate-spin" /> : <CheckCircle2 size={13} />}
-                      <span>{reconciling ? 'Recording...' : 'Record Verified Reconciliation'}</span>
-                    </button>
-                  </form>
                 )}
 
                 {/* Evidence Documents List */}
@@ -928,7 +819,6 @@ export const AdminSettlementsPage = () => {
                           type="button"
                           disabled={
                             accepting ||
-                            activeReviewSettlement.needsReconciliation ||
                             !hasReviewedEvidence ||
                             (activeReviewSettlement.documents?.length || 0) === 0
                           }

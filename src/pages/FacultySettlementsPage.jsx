@@ -330,7 +330,7 @@ export const FacultySettlementsPage = () => {
               </div>
               <div>
                 <div className="cbm-metric-value">{acceptedCount}</div>
-                <div className="cbm-metric-supporting">Reconciled and finalized by Admin</div>
+                <div className="cbm-metric-supporting">Accepted and finalized by Admin</div>
               </div>
             </div>
           </div>

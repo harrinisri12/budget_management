@@ -496,54 +496,57 @@ export const executeProposalAcceptance = async ({ proposalId, adminProfile, rema
       return formatProposalRecord(updatedProp || prop);
     }
 
-    if (rpcErr && !rpcErr.message.includes('function') && !rpcErr.message.includes('does not exist')) {
+    const isMissingFn = rpcErr && (
+      rpcErr.code === 'PGRST202' ||
+      rpcErr.code === '42883' ||
+      /could not find the function|does not exist/i.test(rpcErr.message || '')
+    );
+
+    if (rpcErr && !isMissingFn) {
       throw new Error(rpcErr.message);
     }
   } catch (rpcCallErr) {
-    if (!rpcCallErr.message.includes('function') && !rpcCallErr.message.includes('does not exist') && !rpcCallErr.message.includes('404')) {
+    const isMissingFnErr =
+      rpcCallErr?.code === 'PGRST202' ||
+      rpcCallErr?.code === '42883' ||
+      /could not find the function|does not exist|404/i.test(rpcCallErr?.message || '');
+    if (!isMissingFnErr) {
       throw rpcCallErr;
     }
     // Fall back to Express sequence below if RPC is not yet installed
   }
 
-  // 3. Fallback: Validate budget sufficiency and reserve immediately
+  // 3. Fallback: Validate category, budget sufficiency, and guard against duplicate approval
   const proposedAmount = Number(prop.amount || 0);
 
-  if (prop.category_id) {
-    const { data: cat, error: catErr } = await dbClient
-      .from('budget_categories')
-      .select('*')
-      .eq('id', prop.category_id)
-      .maybeSingle();
-
-    if (catErr) {
-      throw new Error(`Database error checking category budget: ${catErr.message}`);
-    }
-
-    if (cat) {
-      const allocated = Number(cat.allocated_amount || 0);
-      const spent = Number(cat.spent_amount || 0);
-      const available = allocated - spent;
-
-      if (proposedAmount > available) {
-        throw new Error(
-          `Insufficient budget in category "${cat.name}". Available budget: ₹${available.toLocaleString('en-IN')}, Proposed amount: ₹${proposedAmount.toLocaleString('en-IN')}. Acceptance prevented to avoid budget deficit.`
-        );
-      }
-
-      const newSpent = spent + proposedAmount;
-      const { error: catUpdateErr } = await dbClient
-        .from('budget_categories')
-        .update({ spent_amount: newSpent })
-        .eq('id', cat.id);
-
-      if (catUpdateErr) {
-        throw new Error(`Failed to reserve proposed amount in category budget: ${catUpdateErr.message}`);
-      }
-    }
+  if (!prop.category_id) {
+    throw new Error('Cannot approve proposal: Associated budget category is required.');
   }
 
-  // 4. Update proposal status to canonical 'Approved' using actual live columns
+  const { data: cat, error: catErr } = await dbClient
+    .from('budget_categories')
+    .select('*')
+    .eq('id', prop.category_id)
+    .maybeSingle();
+
+  if (catErr) {
+    throw new Error(`Database error checking category budget: ${catErr.message}`);
+  }
+  if (!cat) {
+    throw new Error(`Associated budget category ${prop.category_id} not found.`);
+  }
+
+  const allocated = Number(cat.allocated_amount || 0);
+  const spent = Number(cat.spent_amount || 0);
+  const available = allocated - spent;
+
+  if (proposedAmount > available) {
+    throw new Error(
+      `Insufficient budget in category "${cat.name}". Available budget: ₹${available.toLocaleString('en-IN')}, Proposed amount: ₹${proposedAmount.toLocaleString('en-IN')}. Acceptance prevented to avoid budget deficit.`
+    );
+  }
+
+  // 4. Claim proposal status transition first (prevents concurrent duplicate approval deductions)
   const fullUpdates = {
     status: 'Approved',
     accepted_at: new Date().toISOString(),
@@ -561,8 +564,9 @@ export const executeProposalAcceptance = async ({ proposalId, adminProfile, rema
     .from('proposals')
     .update(fullUpdates)
     .eq('id', prop.id)
+    .in('status', ['Pending', 'Under Review'])
     .select('*, profiles:faculty_id(id, name, email, employee_id), academic_years:academic_year_id(id, academic_year, budget), budget_categories:category_id(id, name)')
-    .single();
+    .maybeSingle();
 
   if (updateError && (updateError.message?.includes('column') || updateError.code === 'PGRST204')) {
     const coreUpdates = {
@@ -580,8 +584,9 @@ export const executeProposalAcceptance = async ({ proposalId, adminProfile, rema
       .from('proposals')
       .update(coreUpdates)
       .eq('id', prop.id)
+      .in('status', ['Pending', 'Under Review'])
       .select('*, profiles:faculty_id(id, name, email, employee_id), academic_years:academic_year_id(id, academic_year, budget), budget_categories:category_id(id, name)')
-      .single();
+      .maybeSingle();
 
     if (fallbackResult.error) {
       throw new Error(`Failed to update proposal status: ${fallbackResult.error.message}`);
@@ -590,6 +595,24 @@ export const executeProposalAcceptance = async ({ proposalId, adminProfile, rema
     updateError = null;
   } else if (updateError) {
     throw new Error(`Failed to update proposal status: ${updateError.message}`);
+  }
+
+  if (!updated) {
+    throw new Error(`Proposal ${prop.proposal_number || prop.id} has already been processed. Repeated deductions are prevented.`);
+  }
+
+  const newSpent = spent + proposedAmount;
+  const { error: catUpdateErr } = await dbClient
+    .from('budget_categories')
+    .update({ spent_amount: newSpent })
+    .eq('id', cat.id);
+
+  if (catUpdateErr) {
+    await dbClient
+      .from('proposals')
+      .update({ status: prop.status, accepted_at: null, accepted_by: null, reservation_status: prop.reservation_status || null })
+      .eq('id', prop.id);
+    throw new Error(`Failed to reserve proposed amount in category budget: ${catUpdateErr.message}`);
   }
 
   // 5. Create linked 'Approved' reservation transaction if one does not already exist

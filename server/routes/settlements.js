@@ -144,9 +144,6 @@ function formatSettlementRecord(s, { approvedTxnProposalIds = new Set(), categor
 
   const hasApprovedTransaction = approvedTxnProposalIds.has(s.proposal_id);
   const reservationStatus = prop.reservation_status || null;
-  const needsReconciliation = s.status === 'Pending Admin Review'
-    && reservationStatus === null
-    && !hasApprovedTransaction;
 
   const docs = Array.isArray(s.settlement_documents) ? s.settlement_documents : [];
 
@@ -188,7 +185,6 @@ function formatSettlementRecord(s, { approvedTxnProposalIds = new Set(), categor
     reservationReconciledAt: prop.reservation_reconciled_at || null,
     reservationReconciliationNote: prop.reservation_reconciliation_note || '',
     hasApprovedTransaction,
-    needsReconciliation,
     documents: docs.map((d) => ({
       id: d.id,
       settlementId: d.settlement_id,
@@ -205,13 +201,6 @@ function formatSettlementRecord(s, { approvedTxnProposalIds = new Set(), categor
 
 function mapFriendlyDatabaseError(err) {
   const msg = String(err?.message || err || 'Database operation failed.');
-  if (msg.includes('RECONCILIATION_REQUIRED')) {
-    return {
-      status: 409,
-      code: 'RECONCILIATION_REQUIRED',
-      error: msg.replace(/^.*RECONCILIATION_REQUIRED:\s*/i, '')
-    };
-  }
   if (msg.includes('Duplicate acceptance prevented') || msg.includes('Duplicate settlement prevented') || msg.includes('already been accepted') || msg.includes('already marked settled')) {
     return { status: 409, code: 'DUPLICATE_ACCEPTANCE', error: msg };
   }
@@ -549,7 +538,7 @@ router.get('/', authenticateUser, requireAdmin, async (req, res) => {
       return res.status(400).json({ success: false, error: error.message });
     }
 
-    // Fetch linked Approved transactions for listed proposals to accurately detect needsReconciliation
+    // Fetch linked Approved transactions so Admin can inspect reservation adjustment preview
     const proposalIds = [...new Set((rows || []).map((r) => r.proposal_id).filter(Boolean))];
     const approvedTxnProposalIds = new Set();
     if (proposalIds.length > 0) {
@@ -579,62 +568,6 @@ router.get('/', authenticateUser, requireAdmin, async (req, res) => {
   } catch (err) {
     console.error('Error listing settlements for admin:', err);
     return res.status(500).json({ success: false, error: 'Failed to retrieve settlement submissions.' });
-  }
-});
-
-// POST /api/settlements/:id/reconcile - Admin performs evidence-based reservation reconciliation
-router.post('/:id/reconcile', authenticateUser, requireAdmin, async (req, res) => {
-  try {
-    const { id } = req.params;
-    const { decision, evidenceNote } = req.body;
-
-    if (!['reserved', 'not_reserved'].includes(decision)) {
-      return res.status(400).json({
-        success: false,
-        error: 'Reconciliation decision must be "reserved" or "not_reserved".'
-      });
-    }
-
-    if (!evidenceNote || String(evidenceNote).trim().length < 10) {
-      return res.status(400).json({
-        success: false,
-        error: 'Please enter a reconciliation audit note of at least 10 characters documenting your verification.'
-      });
-    }
-
-    const db = req.supabase;
-    const { data: settlement, error: fetchErr } = await db
-      .from('settlements')
-      .select('id, proposal_id, status')
-      .eq('id', id)
-      .maybeSingle();
-
-    if (fetchErr) {
-      return res.status(400).json({ success: false, error: fetchErr.message });
-    }
-    if (!settlement) {
-      return res.status(404).json({ success: false, error: 'Settlement not found.' });
-    }
-
-    const { data: rpcData, error: rpcErr } = await db.rpc('reconcile_proposal_reservation', {
-      p_proposal_id: settlement.proposal_id,
-      p_decision: decision,
-      p_evidence_note: String(evidenceNote).trim()
-    });
-
-    if (rpcErr) {
-      const mapped = mapFriendlyDatabaseError(rpcErr);
-      return res.status(mapped.status).json({ success: false, error: mapped.error, code: mapped.code });
-    }
-
-    return res.json({
-      success: true,
-      message: `Proposal reservation verified as "${decision}".`,
-      reconciliation: rpcData
-    });
-  } catch (err) {
-    console.error('Error reconciling historical proposal reservation:', err);
-    return res.status(500).json({ success: false, error: 'Failed to record reservation reconciliation.' });
   }
 });
 

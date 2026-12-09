@@ -79,6 +79,8 @@ CREATE TRIGGER trg_protect_proposal_settlement_fields
 CREATE OR REPLACE FUNCTION public.guard_settlement_document_mutation()
 RETURNS TRIGGER
 LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
 AS $$
 DECLARE
     v_target_settlement_id UUID;
@@ -227,6 +229,12 @@ BEGIN
             SELECT id INTO v_dept_id
             FROM public.departments
             WHERE code = 'CSE'
+            LIMIT 1;
+        END IF;
+
+        IF v_dept_id IS NULL THEN
+            SELECT id INTO v_dept_id
+            FROM public.departments
             LIMIT 1;
         END IF;
 
@@ -399,6 +407,7 @@ DECLARE
     v_actual_amount NUMERIC(15, 2);
     v_diff NUMERIC(15, 2);
     v_release_reservation BOOLEAN;
+    v_budget_adjusted BOOLEAN := false;
     v_new_spent NUMERIC(15, 2);
     v_remaining_budget NUMERIC(15, 2);
     v_now TIMESTAMPTZ := NOW();
@@ -566,27 +575,29 @@ BEGIN
         RAISE EXCEPTION 'Financial integrity error: % unlinked Approved transaction records exist for proposal %. Resolve duplicate transactions before accepting settlement.', v_approved_txn_count, v_proposal.id;
     END IF;
 
-    -- 7. Evidence-based reservation provenance verification
+    -- 7. Automatic reservation adjustment & safe legacy compatibility
     IF v_proposal.reservation_status = 'reserved' OR v_approved_txn_count = 1 THEN
         v_release_reservation := true;
+        v_new_spent := COALESCE(v_category.spent_amount, 0) - v_approved_amount + v_actual_amount;
+        v_budget_adjusted := true;
     ELSIF v_proposal.reservation_status = 'not_reserved' THEN
         v_release_reservation := false;
+        v_new_spent := COALESCE(v_category.spent_amount, 0) + v_actual_amount;
+        v_budget_adjusted := true;
     ELSE
-        RAISE EXCEPTION 'RECONCILIATION_REQUIRED: Historical proposal % has no verified reservation status or linked Approved transaction. Complete audited reservation reconciliation before accepting this settlement.', COALESCE(v_proposal.proposal_number, v_proposal.id::text);
+        v_release_reservation := NULL;
+        v_new_spent := COALESCE(v_category.spent_amount, 0);
+        v_budget_adjusted := false;
     END IF;
 
     v_diff := v_actual_amount - v_approved_amount;
 
-    -- 8. Update category spent_amount atomically (allows negative remaining balance; no clamping)
-    IF v_release_reservation THEN
-        v_new_spent := COALESCE(v_category.spent_amount, 0) - v_approved_amount + v_actual_amount;
-    ELSE
-        v_new_spent := COALESCE(v_category.spent_amount, 0) + v_actual_amount;
+    -- 8. Update category spent_amount when provenance is verified (negative remaining allowed; no clamping)
+    IF v_budget_adjusted THEN
+        UPDATE public.budget_categories
+        SET spent_amount = v_new_spent
+        WHERE id = v_category.id;
     END IF;
-
-    UPDATE public.budget_categories
-    SET spent_amount = v_new_spent
-    WHERE id = v_category.id;
 
     v_remaining_budget := COALESCE(v_category.allocated_amount, 0) - v_new_spent;
 
@@ -613,7 +624,12 @@ BEGIN
         settlement_amount = v_actual_amount,
         settlement_status = 'settled',
         settled_at = v_now,
-        reservation_status = COALESCE(reservation_status, CASE WHEN v_release_reservation THEN 'reserved' ELSE 'not_reserved' END),
+        reservation_status = CASE
+            WHEN reservation_status IS NOT NULL THEN reservation_status
+            WHEN v_release_reservation IS TRUE THEN 'reserved'
+            WHEN v_release_reservation IS FALSE THEN 'not_reserved'
+            ELSE NULL
+        END,
         updated_at = v_now
     WHERE id = v_proposal.id;
 
@@ -640,6 +656,12 @@ BEGIN
             SELECT id INTO v_dept_id
             FROM public.departments
             WHERE code = 'CSE'
+            LIMIT 1;
+        END IF;
+
+        IF v_dept_id IS NULL THEN
+            SELECT id INTO v_dept_id
+            FROM public.departments
             LIMIT 1;
         END IF;
 
@@ -682,6 +704,7 @@ BEGIN
         'actualAmount', v_actual_amount,
         'differenceAmount', v_diff,
         'reservationReleased', v_release_reservation,
+        'budgetAdjusted', v_budget_adjusted,
         'categorySpentAmount', v_new_spent,
         'categoryRemainingBudget', v_remaining_budget,
         'reviewedBy', v_admin_id,
