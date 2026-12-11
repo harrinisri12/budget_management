@@ -892,7 +892,8 @@ export const BudgetProvider = ({ children }) => {
           proposalDate: proposalData.proposalDate,
           guestDetails: proposalData.guestDetails || '',
           eventDetails: proposalData.eventDetails || {},
-          amount: proposalData.amount
+          amount: proposalData.amount,
+          documents: Array.isArray(proposalData.documents) ? proposalData.documents : []
         });
 
         if (res?.success) {
@@ -901,7 +902,10 @@ export const BudgetProvider = ({ children }) => {
           return { success: true, proposal: res.proposal };
         }
       } catch (apiErr) {
-        if (apiErr.message && (apiErr.message.includes('schema migration') || apiErr.message.includes('event_details') || apiErr.message.includes('Validation') || apiErr.message.includes('required'))) {
+        if (
+          (Array.isArray(proposalData.documents) && proposalData.documents.length > 0) ||
+          (apiErr.message && (apiErr.message.includes('schema migration') || apiErr.message.includes('event_details') || apiErr.message.includes('Validation') || apiErr.message.includes('required') || apiErr.message.includes('upload')))
+        ) {
           showToast(apiErr.message, 'error');
           return { success: false, error: apiErr.message };
         }
@@ -1069,9 +1073,14 @@ export const BudgetProvider = ({ children }) => {
       }
 
       if (res?.success) {
-        showToast(res.message || 'Proposal approved successfully and budget reserved.', 'success');
+        const dtStatus = res.driveTransfer?.status;
+        if (dtStatus === 'failed' || dtStatus === 'partial') {
+          showToast(`${res.message || 'Proposal approved.'} Note: Google Drive transfer queued for retry.`, 'info');
+        } else {
+          showToast(res.message || 'Proposal approved successfully and budget reserved.', 'success');
+        }
         await Promise.allSettled([refreshProposals(), refreshBudget(), refreshTransactions(), refreshSettlements()]);
-        return { success: true, proposal: res.proposal };
+        return { success: true, proposal: res.proposal, driveTransfer: res.driveTransfer || null };
       }
       const errMsg = res?.error || 'Failed to accept proposal.';
       showToast(errMsg, 'error');
@@ -1304,14 +1313,19 @@ export const BudgetProvider = ({ children }) => {
       });
 
       if (res?.success) {
-        showToast(res.message || 'Settlement accepted and financial ledgers updated.', 'success');
+        const dtStatus = res.driveTransfer?.status;
+        if (dtStatus === 'failed' || dtStatus === 'partial') {
+          showToast(`${res.message || 'Settlement accepted.'} Note: Google Drive transfer queued for retry.`, 'info');
+        } else {
+          showToast(res.message || 'Settlement accepted and financial ledgers updated.', 'success');
+        }
         await Promise.allSettled([
           refreshSettlements(),
           refreshProposals(),
           refreshBudget(),
           refreshTransactions()
         ]);
-        return { success: true, result: res.result };
+        return { success: true, result: res.result, driveTransfer: res.driveTransfer || null };
       }
 
       const errMsg = res?.error || 'Failed to accept settlement.';
@@ -1328,19 +1342,88 @@ export const BudgetProvider = ({ children }) => {
     }
   };
 
-  // Authorized short-lived signed URL for settlement evidence preview/download
+  // Authorized short-lived signed URL or authenticated proxy Blob URL for settlement evidence preview/download
   const getSettlementDocumentUrl = async (settlementId, documentId, { download = false } = {}) => {
     try {
       const res = await api.get(
         `/api/settlements/${encodeURIComponent(settlementId)}/documents/${encodeURIComponent(documentId)}/url${download ? '?download=true' : ''}`
       );
+      if (res?.success && res.mode === 'proxy' && res.contentPath) {
+        const blobRes = await api.fetchBlob(res.contentPath);
+        return {
+          success: true,
+          url: blobRes.url,
+          isObjectUrl: true,
+          filename: res.filename,
+          mimeType: res.mimeType || blobRes.contentType
+        };
+      }
       if (res?.success && res.url) {
-        return { success: true, url: res.url, filename: res.filename, mimeType: res.mimeType };
+        return { success: true, url: res.url, isObjectUrl: false, filename: res.filename, mimeType: res.mimeType };
       }
       return { success: false, error: res?.error || 'Unable to generate evidence link.' };
     } catch (err) {
-      console.error('Error fetching signed evidence URL:', err);
+      console.error('Error fetching evidence document:', err);
       showToast(err.message || 'Unable to open evidence document.', 'error');
+      return { success: false, error: err.message };
+    }
+  };
+
+  // Authenticated backend proxy Blob URL for proposal documents (Supabase temp or Google Drive)
+  const getProposalDocumentUrl = async (proposalId, documentId, { download = false } = {}) => {
+    try {
+      const contentPath = `/api/proposals/${encodeURIComponent(proposalId)}/documents/${encodeURIComponent(documentId)}/content${download ? '?download=true' : ''}`;
+      const blobRes = await api.fetchBlob(contentPath);
+      return {
+        success: true,
+        url: blobRes.url,
+        isObjectUrl: true,
+        mimeType: blobRes.contentType
+      };
+    } catch (err) {
+      console.error('Error fetching proposal document:', err);
+      showToast(err.message || 'Unable to open proposal document.', 'error');
+      return { success: false, error: err.message };
+    }
+  };
+
+  // Admin: Retry Google Drive transfer for a proposal or settlement
+  const retryProposalDriveUpload = async (proposalId) => {
+    try {
+      const res = await api.post(`/api/proposals/${encodeURIComponent(proposalId)}/documents/retry-drive`, {});
+      if (res?.success) {
+        const st = res.result?.status;
+        if (st === 'completed' || st === 'nothing_to_transfer') {
+          showToast('Proposal documents synced to Google Drive successfully.', 'success');
+        } else {
+          showToast(res.result?.errors?.[0] || 'Google Drive transfer did not complete yet.', 'info');
+        }
+        await refreshProposals();
+        return res;
+      }
+      return { success: false, error: res?.error || 'Retry failed.' };
+    } catch (err) {
+      showToast(err.message || 'Failed retrying Google Drive upload.', 'error');
+      return { success: false, error: err.message };
+    }
+  };
+
+  const retrySettlementDriveUpload = async (settlementId) => {
+    try {
+      const res = await api.post(`/api/settlements/${encodeURIComponent(settlementId)}/documents/retry-drive`, {});
+      if (res?.success) {
+        const st = res.result?.status;
+        if (st === 'completed' || st === 'nothing_to_transfer') {
+          showToast('Settlement evidence synced to Google Drive successfully.', 'success');
+        } else {
+          showToast(res.result?.errors?.[0] || 'Google Drive transfer did not complete yet.', 'info');
+        }
+        await refreshSettlements();
+        return res;
+      }
+      return { success: false, error: res?.error || 'Retry failed.' };
+    } catch (err) {
+      showToast(err.message || 'Failed retrying Google Drive upload.', 'error');
       return { success: false, error: err.message };
     }
   };
@@ -1551,6 +1634,9 @@ export const BudgetProvider = ({ children }) => {
         submitSettlement,
         acceptSettlement,
         getSettlementDocumentUrl,
+        getProposalDocumentUrl,
+        retryProposalDriveUpload,
+        retrySettlementDriveUpload,
         getFacultyMetrics,
         refreshFaculty,
         refreshProposals,

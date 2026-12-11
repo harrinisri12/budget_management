@@ -41,6 +41,7 @@ export const Step3ReviewAndSubmit = ({
   hackathonDurationHours = '',
   letterId = '',
   letterFile = null,
+  supportingFiles = [],
   eventData = {},
   fundingSource = '',
   budgetRemarks = '',
@@ -719,6 +720,24 @@ export const Step3ReviewAndSubmit = ({
                 >
                   <AlertCircle size={13} style={{ flexShrink: 0 }} />
                   <span>Missing required approval form / letter documents. Click Edit to provide Letter ID and PDF.</span>
+                </div>
+              )}
+
+              {supportingFiles.length > 0 && (
+                <div style={{ gridColumn: '1 / -1', borderTop: '1px dashed var(--border-subtle)', paddingTop: 4 }}>
+                  <span style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                    Additional Supporting Files ({supportingFiles.length})
+                  </span>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 3 }}>
+                    {supportingFiles.map((f, idx) => (
+                      <span
+                        key={`${f.name}-${idx}`}
+                        style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-heading)', padding: '2px 7px', borderRadius: 3, backgroundColor: '#FFFFFF', border: '1px solid var(--border)' }}
+                      >
+                        📎 {f.name} ({formatFileSize(f.size)})
+                      </span>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>

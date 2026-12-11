@@ -16,7 +16,8 @@ import {
   Search,
   X,
   Loader2,
-  IndianRupee
+  IndianRupee,
+  RefreshCw
 } from 'lucide-react';
 
 const formatDateTime = (val) => {
@@ -48,6 +49,7 @@ export const AdminSettlementsPage = () => {
     categories,
     acceptSettlement,
     getSettlementDocumentUrl,
+    retrySettlementDriveUpload,
     loading
   } = useBudget();
 
@@ -68,6 +70,14 @@ export const AdminSettlementsPage = () => {
   const [docLoadingId, setDocLoadingId] = useState(null);
   const [previewDoc, setPreviewDoc] = useState(null);
   const [evidenceReviewedIds, setEvidenceReviewedIds] = useState(() => new Set());
+  const [retryingDrive, setRetryingDrive] = useState(false);
+
+  const clearPreviewDoc = () => {
+    if (previewDoc?.isObjectUrl && previewDoc?.url) {
+      try { URL.revokeObjectURL(previewDoc.url); } catch { /* ignore */ }
+    }
+    setPreviewDoc(null);
+  };
 
   const filteredSettlements = useMemo(() => {
     return (settlements || []).filter((s) => {
@@ -112,7 +122,7 @@ export const AdminSettlementsPage = () => {
     setAdminRemarks(s.adminRemarks || '');
     setConfirmAcceptStep(false);
     setReviewError('');
-    setPreviewDoc(null);
+    clearPreviewDoc();
   };
 
   const closeReviewModal = () => {
@@ -120,7 +130,7 @@ export const AdminSettlementsPage = () => {
     setReviewing(null);
     setConfirmAcceptStep(false);
     setReviewError('');
-    setPreviewDoc(null);
+    clearPreviewDoc();
   };
 
   const handleEvidenceAction = async (settlementId, doc, download = false) => {
@@ -137,22 +147,39 @@ export const AdminSettlementsPage = () => {
         if (download) {
           const a = document.createElement('a');
           a.href = res.url;
-          a.download = doc.originalFilename || 'evidence';
-          a.target = '_blank';
-          a.rel = 'noopener noreferrer';
+          a.download = doc.driveFilename || doc.originalFilename || 'evidence';
+          if (!res.isObjectUrl) {
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+          }
           document.body.appendChild(a);
           a.click();
           document.body.removeChild(a);
+          if (res.isObjectUrl) {
+            setTimeout(() => { try { URL.revokeObjectURL(res.url); } catch { /* ignore */ } }, 10000);
+          }
         } else {
+          clearPreviewDoc();
           setPreviewDoc({
             url: res.url,
-            filename: doc.originalFilename,
-            mimeType: doc.mimeType
+            isObjectUrl: res.isObjectUrl,
+            filename: doc.driveFilename || doc.originalFilename,
+            mimeType: doc.mimeType || res.mimeType
           });
         }
       }
     } finally {
       setDocLoadingId(null);
+    }
+  };
+
+  const handleRetryDriveSync = async (settlementId) => {
+    if (!isAdmin || retryingDrive) return;
+    setRetryingDrive(true);
+    try {
+      await retrySettlementDriveUpload(settlementId);
+    } finally {
+      setRetryingDrive(false);
     }
   };
 
@@ -645,64 +672,102 @@ export const AdminSettlementsPage = () => {
 
                 {/* Evidence Documents List */}
                 <div>
-                  <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-heading)', display: 'block', marginBottom: 6 }}>
-                    Uploaded Evidence Documents ({activeReviewSettlement.documents?.length || 0})
-                  </span>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, flexWrap: 'wrap', gap: 6 }}>
+                    <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-heading)' }}>
+                      Uploaded Evidence Documents ({activeReviewSettlement.documents?.length || 0})
+                    </span>
+                    {isAdmin &&
+                      activeReviewSettlement.status === 'Accepted' &&
+                      (activeReviewSettlement.documents || []).some((d) => d.transferStatus === 'failed' || d.transferStatus === 'queued') && (
+                        <button
+                          type="button"
+                          disabled={retryingDrive}
+                          onClick={() => handleRetryDriveSync(activeReviewSettlement.id)}
+                          className="cbm-btn cbm-btn-outline cbm-btn-sm"
+                          style={{ height: 26, fontSize: 11, padding: '0 8px' }}
+                        >
+                          <RefreshCw size={11} />
+                          <span>{retryingDrive ? 'Syncing...' : 'Retry Google Drive Sync'}</span>
+                        </button>
+                      )}
+                  </div>
                   {(!activeReviewSettlement.documents || activeReviewSettlement.documents.length === 0) ? (
                     <div style={{ padding: 10, borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--danger-bg)', color: 'var(--danger-text)', fontSize: 12 }}>
                       No evidence documents attached. Acceptance is blocked until evidence exists.
                     </div>
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      {activeReviewSettlement.documents.map((doc) => (
-                        <div
-                          key={doc.id}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            padding: '8px 10px',
-                            border: '1px solid var(--border)',
-                            borderRadius: 'var(--radius-sm)',
-                            backgroundColor: '#FFFFFF',
-                            gap: 10
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                            <FileText size={15} color="var(--primary)" style={{ flexShrink: 0 }} />
-                            <div style={{ minWidth: 0 }}>
-                              <div style={{ fontSize: 12.5, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                {doc.originalFilename}
-                              </div>
-                              <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                                {formatFileSize(doc.fileSize)} • {formatDateTime(doc.uploadedAt)}
+                      {activeReviewSettlement.documents.map((doc) => {
+                        const st = doc.transferStatus || 'pending_approval';
+                        const statusLabel =
+                          st === 'completed'
+                            ? 'Stored in Google Drive'
+                            : st === 'failed'
+                              ? 'Drive Sync Failed'
+                              : st === 'queued' || st === 'uploading' || st === 'verifying'
+                                ? 'Queued for Drive'
+                                : 'Pending Approval (Temp Storage)';
+                        const statusColor =
+                          st === 'completed'
+                            ? 'var(--success-text)'
+                            : st === 'failed'
+                              ? 'var(--danger-text)'
+                              : 'var(--gold-text)';
+                        return (
+                          <div
+                            key={doc.id}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              padding: '8px 10px',
+                              border: '1px solid var(--border)',
+                              borderRadius: 'var(--radius-sm)',
+                              backgroundColor: '#FFFFFF',
+                              gap: 10
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                              <FileText size={15} color="var(--primary)" style={{ flexShrink: 0 }} />
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ fontSize: 12.5, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {doc.driveFilename || doc.originalFilename}
+                                </div>
+                                <div style={{ fontSize: 11, color: 'var(--text-muted)', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                  <span>{formatFileSize(doc.fileSize)} • {formatDateTime(doc.uploadedAt)}</span>
+                                  <span>•</span>
+                                  <span style={{ fontWeight: 700, color: statusColor }}>{statusLabel}</span>
+                                </div>
+                                {doc.lastError && st === 'failed' && (
+                                  <div style={{ fontSize: 10.5, color: 'var(--danger-text)' }}>{doc.lastError}</div>
+                                )}
                               </div>
                             </div>
+                            <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                              <button
+                                type="button"
+                                disabled={docLoadingId === `${doc.id}:view`}
+                                onClick={() => handleEvidenceAction(activeReviewSettlement.id, doc, false)}
+                                className="cbm-btn cbm-btn-outline cbm-btn-sm"
+                                style={{ height: 28, fontSize: 11.5 }}
+                              >
+                                <Eye size={12} />
+                                <span>Preview</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={docLoadingId === `${doc.id}:dl`}
+                                onClick={() => handleEvidenceAction(activeReviewSettlement.id, doc, true)}
+                                className="cbm-btn cbm-btn-outline cbm-btn-sm"
+                                style={{ height: 28, fontSize: 11.5 }}
+                              >
+                                <Download size={12} />
+                                <span>Download</span>
+                              </button>
+                            </div>
                           </div>
-                          <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                            <button
-                              type="button"
-                              disabled={docLoadingId === `${doc.id}:view`}
-                              onClick={() => handleEvidenceAction(activeReviewSettlement.id, doc, false)}
-                              className="cbm-btn cbm-btn-outline cbm-btn-sm"
-                              style={{ height: 28, fontSize: 11.5 }}
-                            >
-                              <Eye size={12} />
-                              <span>Preview</span>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={docLoadingId === `${doc.id}:dl`}
-                              onClick={() => handleEvidenceAction(activeReviewSettlement.id, doc, true)}
-                              className="cbm-btn cbm-btn-outline cbm-btn-sm"
-                              style={{ height: 28, fontSize: 11.5 }}
-                            >
-                              <Download size={12} />
-                              <span>Download</span>
-                            </button>
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -723,7 +788,7 @@ export const AdminSettlementsPage = () => {
                             Open in new tab
                           </a>
                         )}
-                        <button type="button" onClick={() => setPreviewDoc(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 11.5, color: 'var(--text-muted)' }}>
+                        <button type="button" onClick={clearPreviewDoc} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 11.5, color: 'var(--text-muted)' }}>
                           Close Preview
                         </button>
                       </div>

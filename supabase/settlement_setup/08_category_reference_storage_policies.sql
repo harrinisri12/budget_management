@@ -17,7 +17,27 @@ BEGIN;
 
 -- ------------------------------------------------------------------------------
 -- 1. UPDATE public.settlement_documents INSERT POLICY
+--    Use a SECURITY DEFINER helper to check storage.objects without triggering
+--    storage.objects SELECT RLS (which references settlement_documents -> 42P17 recursion).
 -- ------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.settlement_storage_object_exists(p_bucket TEXT, p_path TEXT)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, storage, pg_temp
+AS $$
+    SELECT EXISTS (
+        SELECT 1
+        FROM storage.objects AS obj
+        WHERE obj.bucket_id = p_bucket
+          AND obj.name = p_path
+    );
+$$;
+
+REVOKE ALL ON FUNCTION public.settlement_storage_object_exists(TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.settlement_storage_object_exists(TEXT, TEXT) TO authenticated, service_role;
+
 DROP POLICY IF EXISTS "Faculty can insert documents for own pending settlements" ON public.settlement_documents;
 
 CREATE POLICY "Faculty can insert documents for own pending settlements"
@@ -28,12 +48,7 @@ WITH CHECK (
     AND storage_bucket = 'settlement-evidence'
     AND COALESCE(array_length(storage.foldername(storage_path), 1), 0) >= 1
     AND storage_path !~ '(^|/)\.\.(/|$)'
-    AND EXISTS (
-        SELECT 1
-        FROM storage.objects AS obj
-        WHERE obj.bucket_id = 'settlement-evidence'
-          AND obj.name = storage_path
-    )
+    AND public.settlement_storage_object_exists('settlement-evidence', storage_path)
     AND EXISTS (
         SELECT 1
         FROM public.settlements AS s

@@ -2,8 +2,17 @@ import express from 'express';
 import { supabaseAdmin } from '../supabaseClient.js';
 import { authenticateUser } from '../middleware/auth.js';
 import { requireAdmin, requireFaculty } from '../middleware/roles.js';
+import {
+  fetchDocumentBinaryContent,
+  transferSettlementDocumentsToDrive
+} from '../services/documentTransferService.js';
 
 const router = express.Router();
+
+const SETTLEMENT_DOC_SELECT_BASE =
+  'id, settlement_id, storage_path, original_filename, mime_type, file_size, uploaded_at, uploaded_by';
+const SETTLEMENT_DOC_SELECT_FULL =
+  `${SETTLEMENT_DOC_SELECT_BASE}, transfer_status, transfer_attempts, last_attempt_at, transferred_at, verified_at, supabase_deleted_at, last_error, drive_file_id, drive_filename, drive_account_email, drive_reference_folder_id`;
 
 const STORAGE_BUCKET = 'settlement-evidence';
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB per file
@@ -164,7 +173,7 @@ function parseAndValidateDocuments(rawFiles) {
   return { files: parsedFiles };
 }
 
-function formatSettlementRecord(s, { approvedTxnProposalIds = new Set(), categoryMap = new Map() } = {}) {
+function formatSettlementRecord(s, { approvedTxnProposalIds = new Set(), categoryMap = new Map(), includeDriveMetadata = false } = {}) {
   const prop = s.proposals || {};
   const ay = s.academic_years || prop.academic_years || {};
   const cat = s.budget_categories || prop.budget_categories || categoryMap.get(s.category_id || prop.category_id) || {};
@@ -220,16 +229,33 @@ function formatSettlementRecord(s, { approvedTxnProposalIds = new Set(), categor
     reservationReconciledAt: prop.reservation_reconciled_at || null,
     reservationReconciliationNote: prop.reservation_reconciliation_note || '',
     hasApprovedTransaction,
-    documents: docs.map((d) => ({
-      id: d.id,
-      settlementId: d.settlement_id,
-      storagePath: d.storage_path || null,
-      originalFilename: d.original_filename,
-      mimeType: d.mime_type,
-      fileSize: Number(d.file_size || 0),
-      uploadedAt: d.uploaded_at,
-      uploadedBy: d.uploaded_by
-    })),
+    documents: docs.map((d) => {
+      const baseDoc = {
+        id: d.id,
+        settlementId: d.settlement_id,
+        storagePath: d.storage_path || null,
+        originalFilename: d.original_filename,
+        mimeType: d.mime_type,
+        fileSize: Number(d.file_size || 0),
+        uploadedAt: d.uploaded_at,
+        uploadedBy: d.uploaded_by,
+        transferStatus: d.transfer_status || 'pending_approval'
+      };
+      if (includeDriveMetadata) {
+        return {
+          ...baseDoc,
+          driveFileId: d.drive_file_id || null,
+          driveFilename: d.drive_filename || null,
+          driveAccountEmail: d.drive_account_email || null,
+          driveReferenceFolderId: d.drive_reference_folder_id || null,
+          transferredAt: d.transferred_at || null,
+          verifiedAt: d.verified_at || null,
+          supabaseDeletedAt: d.supabase_deleted_at || null,
+          lastError: d.last_error || null
+        };
+      }
+      return baseDoc;
+    }),
     createdAt: s.created_at,
     updatedAt: s.updated_at
   };
@@ -331,19 +357,27 @@ router.get('/my', authenticateUser, requireFaculty, async (req, res) => {
     }
     const db = req.supabase;
 
-    const { data: rows, error } = await db
-      .from('settlements')
-      .select(`
-        *,
-        proposals:proposal_id(id, proposal_number, title, amount, status, settlement_status, accepted_at, program_date, sub_category, category, reservation_status, reservation_reconciled_at, reservation_reconciliation_note),
-        academic_years:academic_year_id(id, academic_year),
-        budget_categories:category_id(id, name, allocated_amount, spent_amount),
-        faculty_profile:faculty_id(id, name, email, employee_id),
-        reviewer_profile:reviewed_by(id, name, email),
-        settlement_documents(id, settlement_id, storage_path, original_filename, mime_type, file_size, uploaded_at, uploaded_by)
-      `)
-      .eq('faculty_id', req.profile.id)
-      .order('created_at', { ascending: false });
+    const buildMyQuery = (docCols) =>
+      db
+        .from('settlements')
+        .select(`
+          *,
+          proposals:proposal_id(id, proposal_number, title, amount, status, settlement_status, accepted_at, program_date, sub_category, category, reservation_status, reservation_reconciled_at, reservation_reconciliation_note),
+          academic_years:academic_year_id(id, academic_year),
+          budget_categories:category_id(id, name, allocated_amount, spent_amount),
+          faculty_profile:faculty_id(id, name, email, employee_id),
+          reviewer_profile:reviewed_by(id, name, email),
+          settlement_documents(${docCols})
+        `)
+        .eq('faculty_id', req.profile.id)
+        .order('created_at', { ascending: false });
+
+    let { data: rows, error } = await buildMyQuery(SETTLEMENT_DOC_SELECT_FULL);
+    if (error && /column|does not exist/i.test(error.message || '')) {
+      const fallback = await buildMyQuery(SETTLEMENT_DOC_SELECT_BASE);
+      rows = fallback.data;
+      error = fallback.error;
+    }
 
     if (error) {
       return res.status(400).json({ success: false, error: error.message });
@@ -519,8 +553,9 @@ router.post('/', authenticateUser, requireFaculty, async (req, res) => {
       });
     }
 
-    // 3. Register metadata rows in settlement_documents (RLS verifies storage.objects presence)
-    const { data: insertedDocs, error: docInsertErr } = await db
+    // 3. Register metadata rows in settlement_documents (use supabaseAdmin after RLS-verified
+    //    settlement creation and storage upload to avoid circular RLS between settlement_documents and storage.objects)
+    const { data: insertedDocs, error: docInsertErr } = await supabaseAdmin
       .from('settlement_documents')
       .insert(metadataPayloads)
       .select('*');
@@ -577,31 +612,39 @@ router.get('/', authenticateUser, requireAdmin, async (req, res) => {
     const db = req.supabase;
     const { status, academicYearId, categoryId, facultySearch } = req.query;
 
-    let query = db
-      .from('settlements')
-      .select(`
-        *,
-        proposals:proposal_id(id, proposal_number, title, amount, status, settlement_status, accepted_at, program_date, sub_category, category, reservation_status, reservation_reconciled_at, reservation_reconciliation_note),
-        academic_years:academic_year_id(id, academic_year),
-        budget_categories:category_id(id, name, allocated_amount, spent_amount),
-        faculty_profile:faculty_id(id, name, email, employee_id),
-        reviewer_profile:reviewed_by(id, name, email),
-        settlement_documents(id, settlement_id, storage_path, original_filename, mime_type, file_size, uploaded_at, uploaded_by)
-      `)
-      .eq('is_active', true)
-      .order('submitted_at', { ascending: false, nullsFirst: false });
+    const buildAdminQuery = (docCols) => {
+      let q = db
+        .from('settlements')
+        .select(`
+          *,
+          proposals:proposal_id(id, proposal_number, title, amount, status, settlement_status, accepted_at, program_date, sub_category, category, reservation_status, reservation_reconciled_at, reservation_reconciliation_note),
+          academic_years:academic_year_id(id, academic_year),
+          budget_categories:category_id(id, name, allocated_amount, spent_amount),
+          faculty_profile:faculty_id(id, name, email, employee_id),
+          reviewer_profile:reviewed_by(id, name, email),
+          settlement_documents(${docCols})
+        `)
+        .eq('is_active', true)
+        .order('submitted_at', { ascending: false, nullsFirst: false });
 
-    if (status && status !== 'All') {
-      query = query.eq('status', status);
-    }
-    if (academicYearId && academicYearId !== 'All') {
-      query = query.eq('academic_year_id', academicYearId);
-    }
-    if (categoryId && categoryId !== 'All') {
-      query = query.eq('category_id', categoryId);
-    }
+      if (status && status !== 'All') {
+        q = q.eq('status', status);
+      }
+      if (academicYearId && academicYearId !== 'All') {
+        q = q.eq('academic_year_id', academicYearId);
+      }
+      if (categoryId && categoryId !== 'All') {
+        q = q.eq('category_id', categoryId);
+      }
+      return q;
+    };
 
-    const { data: rows, error } = await query;
+    let { data: rows, error } = await buildAdminQuery(SETTLEMENT_DOC_SELECT_FULL);
+    if (error && /column|does not exist/i.test(error.message || '')) {
+      const fallback = await buildAdminQuery(SETTLEMENT_DOC_SELECT_BASE);
+      rows = fallback.data;
+      error = fallback.error;
+    }
     if (error) {
       return res.status(400).json({ success: false, error: error.message });
     }
@@ -620,7 +663,9 @@ router.get('/', authenticateUser, requireAdmin, async (req, res) => {
       });
     }
 
-    let formatted = (rows || []).map((s) => formatSettlementRecord(s, { approvedTxnProposalIds }));
+    let formatted = (rows || []).map((s) =>
+      formatSettlementRecord(s, { approvedTxnProposalIds, includeDriveMetadata: true })
+    );
 
     if (facultySearch && String(facultySearch).trim()) {
       const needle = String(facultySearch).trim().toLowerCase();
@@ -665,10 +710,21 @@ router.post('/:id/accept', authenticateUser, requireAdmin, async (req, res) => {
       });
     }
 
+    // Transfer temporary Supabase Storage settlement evidence to Google Drive
+    // Isolated from the already-committed atomic financial settlement transaction
+    let driveTransfer = null;
+    try {
+      driveTransfer = await transferSettlementDocumentsToDrive(id);
+    } catch (driveErr) {
+      console.error('Post-settlement Drive transfer warning:', driveErr.message);
+      driveTransfer = { status: 'failed', errors: [driveErr.message] };
+    }
+
     return res.json({
       success: true,
       message: `Settlement accepted successfully. Actual expenditure ₹${Number(rpcData?.actualAmount || 0).toLocaleString('en-IN')} recorded.`,
-      result: rpcData
+      result: rpcData,
+      driveTransfer
     });
   } catch (err) {
     console.error('Error accepting settlement:', err);
@@ -687,19 +743,27 @@ router.get('/:id', authenticateUser, async (req, res) => {
     const { id } = req.params;
     const db = req.supabase;
 
-    const { data: row, error } = await db
-      .from('settlements')
-      .select(`
-        *,
-        proposals:proposal_id(id, proposal_number, title, amount, status, settlement_status, accepted_at, program_date, sub_category, category, reservation_status, reservation_reconciled_at, reservation_reconciliation_note),
-        academic_years:academic_year_id(id, academic_year),
-        budget_categories:category_id(id, name, allocated_amount, spent_amount),
-        faculty_profile:faculty_id(id, name, email, employee_id),
-        reviewer_profile:reviewed_by(id, name, email),
-        settlement_documents(id, settlement_id, storage_path, original_filename, mime_type, file_size, uploaded_at, uploaded_by)
-      `)
-      .eq('id', id)
-      .maybeSingle();
+    const buildSingleQuery = (docCols) =>
+      db
+        .from('settlements')
+        .select(`
+          *,
+          proposals:proposal_id(id, proposal_number, title, amount, status, settlement_status, accepted_at, program_date, sub_category, category, reservation_status, reservation_reconciled_at, reservation_reconciliation_note),
+          academic_years:academic_year_id(id, academic_year),
+          budget_categories:category_id(id, name, allocated_amount, spent_amount),
+          faculty_profile:faculty_id(id, name, email, employee_id),
+          reviewer_profile:reviewed_by(id, name, email),
+          settlement_documents(${docCols})
+        `)
+        .eq('id', id)
+        .maybeSingle();
+
+    let { data: row, error } = await buildSingleQuery(SETTLEMENT_DOC_SELECT_FULL);
+    if (error && /column|does not exist/i.test(error.message || '')) {
+      const fallback = await buildSingleQuery(SETTLEMENT_DOC_SELECT_BASE);
+      row = fallback.data;
+      error = fallback.error;
+    }
 
     if (error) {
       return res.status(400).json({ success: false, error: error.message });
@@ -725,7 +789,10 @@ router.get('/:id', authenticateUser, async (req, res) => {
 
     return res.json({
       success: true,
-      settlement: formatSettlementRecord(row, { approvedTxnProposalIds })
+      settlement: formatSettlementRecord(row, {
+        approvedTxnProposalIds,
+        includeDriveMetadata: req.profile.role === 'admin'
+      })
     });
   } catch (err) {
     console.error('Error retrieving settlement details:', err);
@@ -757,9 +824,9 @@ router.get('/:id/documents/:docId/url', authenticateUser, async (req, res) => {
       return res.status(403).json({ success: false, error: 'Unauthorized: You cannot access evidence for another faculty member\'s settlement.' });
     }
 
-    const { data: doc, error: docErr } = await db
+    const { data: doc, error: docErr } = await supabaseAdmin
       .from('settlement_documents')
-      .select('id, settlement_id, storage_bucket, storage_path, original_filename, mime_type')
+      .select('id, settlement_id, storage_bucket, storage_path, original_filename, mime_type, drive_file_id, supabase_deleted_at')
       .eq('id', docId)
       .eq('settlement_id', id)
       .maybeSingle();
@@ -769,6 +836,18 @@ router.get('/:id/documents/:docId/url', authenticateUser, async (req, res) => {
     }
     if (!doc) {
       return res.status(404).json({ success: false, error: 'Evidence document not found.' });
+    }
+
+    // If document has already been archived to Google Drive and removed from Supabase Storage,
+    // instruct client to stream securely via the authenticated backend proxy endpoint.
+    if (doc.drive_file_id && doc.supabase_deleted_at) {
+      return res.json({
+        success: true,
+        mode: 'proxy',
+        contentPath: `/api/settlements/${encodeURIComponent(id)}/documents/${encodeURIComponent(docId)}/content${isDownload ? '?download=true' : ''}`,
+        filename: doc.original_filename,
+        mimeType: doc.mime_type
+      });
     }
 
     // Generate short-lived (5-minute) signed URL using user-authenticated client (Storage SELECT RLS applies)
@@ -785,6 +864,7 @@ router.get('/:id/documents/:docId/url', authenticateUser, async (req, res) => {
 
     return res.json({
       success: true,
+      mode: 'signed_url',
       url: signedData.signedUrl,
       expiresIn: 300,
       filename: doc.original_filename,
@@ -793,6 +873,83 @@ router.get('/:id/documents/:docId/url', authenticateUser, async (req, res) => {
   } catch (err) {
     console.error('Error generating signed evidence URL:', err);
     return res.status(500).json({ success: false, error: 'Failed to generate secure evidence URL.' });
+  }
+});
+
+// GET /api/settlements/:id/documents/:docId/content - Securely stream settlement evidence (Google Drive or Supabase Storage)
+router.get('/:id/documents/:docId/content', authenticateUser, async (req, res) => {
+  try {
+    const { id, docId } = req.params;
+    const isDownload = req.query.download === 'true';
+
+    const { data: settlement, error: setErr } = await supabaseAdmin
+      .from('settlements')
+      .select('id, faculty_id')
+      .eq('id', id)
+      .maybeSingle();
+
+    if (setErr) {
+      return res.status(400).json({ success: false, error: setErr.message });
+    }
+    if (!settlement) {
+      return res.status(404).json({ success: false, error: 'Settlement not found.' });
+    }
+
+    if (req.profile.role !== 'admin' && settlement.faculty_id !== req.profile.id) {
+      return res.status(403).json({ success: false, error: 'Unauthorized: You cannot access evidence for another faculty member\'s settlement.' });
+    }
+
+    const { data: doc, error: docErr } = await supabaseAdmin
+      .from('settlement_documents')
+      .select('*')
+      .eq('id', docId)
+      .eq('settlement_id', id)
+      .maybeSingle();
+
+    if (docErr) {
+      return res.status(400).json({ success: false, error: docErr.message });
+    }
+    if (!doc) {
+      return res.status(404).json({ success: false, error: 'Evidence document not found.' });
+    }
+
+    const buffer = await fetchDocumentBinaryContent(doc);
+    const safeFilename = String(doc.drive_filename || doc.original_filename || 'settlement-evidence').replace(/"/g, '');
+    res.setHeader('Content-Type', doc.mime_type || 'application/octet-stream');
+    res.setHeader(
+      'Content-Disposition',
+      `${isDownload ? 'attachment' : 'inline'}; filename="${safeFilename}"`
+    );
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.send(buffer);
+  } catch (err) {
+    console.error('Error streaming settlement evidence content:', err.message);
+    return res.status(500).json({ success: false, error: err.message || 'Failed to retrieve settlement document.' });
+  }
+});
+
+// POST /api/settlements/:id/documents/retry-drive - Admin manually retries Drive transfer for an Accepted settlement
+router.post('/:id/documents/retry-drive', authenticateUser, requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { data: settlement } = await supabaseAdmin
+      .from('settlements')
+      .select('id, status')
+      .eq('id', id)
+      .maybeSingle();
+
+    if (!settlement) {
+      return res.status(404).json({ success: false, error: 'Settlement not found.' });
+    }
+    if (settlement.status !== 'Accepted') {
+      return res.status(400).json({ success: false, error: 'Only Accepted settlements can be transferred to Google Drive.' });
+    }
+
+    const result = await transferSettlementDocumentsToDrive(id);
+    return res.json({ success: true, result });
+  } catch (err) {
+    console.error('Error retrying settlement Drive transfer:', err.message);
+    return res.status(500).json({ success: false, error: err.message || 'Failed retrying Google Drive transfer.' });
   }
 });
 

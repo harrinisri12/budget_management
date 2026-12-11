@@ -2,14 +2,63 @@ import express from 'express';
 import { supabaseAdmin } from '../supabaseClient.js';
 import { authenticateUser } from '../middleware/auth.js';
 import { requireAdmin } from '../middleware/roles.js';
+import {
+  parseAndValidateEncodedDocuments,
+  sanitizeStorageFilename
+} from '../utils/documentUpload.js';
+import {
+  fetchDocumentBinaryContent,
+  transferProposalDocumentsToDrive
+} from '../services/documentTransferService.js';
 
 const router = express.Router();
+const PROPOSAL_STORAGE_BUCKET = 'proposal-documents';
+const PROPOSAL_DOC_SELECT =
+  'id, proposal_id, document_type, storage_bucket, storage_path, original_filename, mime_type, file_size, letter_id, uploaded_by, uploaded_at, transfer_status, transfer_attempts, last_attempt_at, transferred_at, verified_at, supabase_deleted_at, last_error, drive_file_id, drive_filename, drive_account_email, drive_reference_folder_id';
 
 // Helper to format proposal record from Supabase
-const formatProposalRecord = (p) => {
+const formatProposalRecord = (p, { includeDriveMetadata = false } = {}) => {
   const ayLabel = p.academic_years?.academic_year || p.academic_years?.name || 'Academic Year';
   const catLabel = p.category || p.budget_categories?.name || 'Department Activity';
   const isApproved = ['Accepted', 'accepted', 'Approved', 'approved'].includes(p.status);
+  const rawDocs = Array.isArray(p.proposal_documents) ? p.proposal_documents : [];
+
+  const documents = rawDocs.map((d) => {
+    const baseDoc = {
+      id: d.id,
+      proposalId: d.proposal_id,
+      documentType: d.document_type || 'approval_letter',
+      originalFilename: d.original_filename,
+      mimeType: d.mime_type,
+      fileSize: Number(d.file_size || 0),
+      letterId: d.letter_id || null,
+      uploadedAt: d.uploaded_at,
+      uploadedBy: d.uploaded_by,
+      transferStatus: d.transfer_status || 'pending_approval'
+    };
+
+    if (includeDriveMetadata) {
+      return {
+        ...baseDoc,
+        driveFileId: d.drive_file_id || null,
+        driveFilename: d.drive_filename || null,
+        driveAccountEmail: d.drive_account_email || null,
+        driveReferenceFolderId: d.drive_reference_folder_id || null,
+        transferredAt: d.transferred_at || null,
+        verifiedAt: d.verified_at || null,
+        supabaseDeletedAt: d.supabase_deleted_at || null,
+        lastError: d.last_error || null
+      };
+    }
+    return baseDoc;
+  });
+
+  // Never expose direct Drive URLs or internal Drive IDs to non-admin users in eventDetails
+  let safeEventDetails = (p.event_details && typeof p.event_details === 'object') ? { ...p.event_details } : {};
+  if (!includeDriveMetadata && safeEventDetails.documentDetails && typeof safeEventDetails.documentDetails === 'object') {
+    const { driveUrl: _du, googleDriveLink: _gl, driveFileId: _dfi, driveAccountEmail: _dae, ...restDoc } = safeEventDetails.documentDetails;
+    safeEventDetails = { ...safeEventDetails, documentDetails: restDoc };
+  }
 
   return {
     id: p.id,
@@ -29,7 +78,8 @@ const formatProposalRecord = (p) => {
     title: p.title,
     programDate: p.program_date ? new Date(p.program_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '',
     guestDetails: p.guest_details || '',
-    eventDetails: (p.event_details && typeof p.event_details === 'object') ? p.event_details : {},
+    eventDetails: safeEventDetails,
+    documents,
     amount: Number(p.amount || 0),
     status: p.status,
     adminRemarks: p.admin_remarks || '',
@@ -62,17 +112,29 @@ const formatProposalRecord = (p) => {
 router.get('/', authenticateUser, async (req, res) => {
   try {
     const db = req.supabase || supabaseAdmin;
-    let query = db
-      .from('proposals')
-      .select('*, profiles:faculty_id(id, name, email, employee_id), academic_years:academic_year_id(id, academic_year, budget), budget_categories:category_id(id, name)')
-      .order('created_at', { ascending: false });
+    const isAdminUser = req.profile.role === 'admin';
+    const buildQuery = (withDocs) => {
+      const selectClause = withDocs
+        ? `*, profiles:faculty_id(id, name, email, employee_id), academic_years:academic_year_id(id, academic_year, budget), budget_categories:category_id(id, name), proposal_documents(${PROPOSAL_DOC_SELECT})`
+        : '*, profiles:faculty_id(id, name, email, employee_id), academic_years:academic_year_id(id, academic_year, budget), budget_categories:category_id(id, name)';
 
-    // If regular faculty, restrict strictly to their own submitted proposals
-    if (req.profile.role !== 'admin' && req.profile.role !== 'hod') {
-      query = query.eq('faculty_id', req.profile.id);
+      let q = db
+        .from('proposals')
+        .select(selectClause)
+        .order('created_at', { ascending: false });
+
+      if (req.profile.role !== 'admin' && req.profile.role !== 'hod') {
+        q = q.eq('faculty_id', req.profile.id);
+      }
+      return q;
+    };
+
+    let { data: proposals, error } = await buildQuery(true);
+    if (error && /proposal_documents|relationship/i.test(error.message || '')) {
+      const fallback = await buildQuery(false);
+      proposals = fallback.data;
+      error = fallback.error;
     }
-
-    const { data: proposals, error } = await query;
 
     if (error) {
       console.error('Error querying proposals from database:', error.message);
@@ -92,7 +154,7 @@ router.get('/', authenticateUser, async (req, res) => {
       return true;
     });
 
-    const formatted = activeProposals.map(formatProposalRecord);
+    const formatted = activeProposals.map((p) => formatProposalRecord(p, { includeDriveMetadata: isAdminUser }));
     return res.json({ success: true, proposals: formatted });
   } catch (err) {
     console.error('Error fetching proposals:', err);
@@ -117,8 +179,18 @@ router.post('/', authenticateUser, async (req, res) => {
       guestDetails,
       eventDetails,
       event_details,
-      amount
+      amount,
+      documents
     } = req.body;
+
+    // Validate attached proposal documents (if supplied) before inserting database record
+    const docValidation = parseAndValidateEncodedDocuments(documents, {
+      required: false,
+      maxFiles: 10
+    });
+    if (docValidation.error) {
+      return res.status(400).json({ success: false, error: docValidation.error });
+    }
 
     // Helper for institutional proposal slugification
     const slugifyText = (text) => {
@@ -443,7 +515,86 @@ router.post('/', authenticateUser, async (req, res) => {
       return res.status(400).json({ success: false, error: error.message });
     }
 
-    const formatted = formatProposalRecord(newProposal);
+    // Upload temporary proposal supporting documents to private Supabase Storage bucket
+    const uploadedPaths = [];
+    let insertedDocs = [];
+    if (docValidation.files && docValidation.files.length > 0) {
+      try {
+        const docPayloads = [];
+        for (let idx = 0; idx < docValidation.files.length; idx++) {
+          const f = docValidation.files[idx];
+          const safeName = sanitizeStorageFilename(f.originalFilename);
+          const storagePath = `${newProposal.id}/${Date.now()}_${idx}_${safeName}`;
+
+          const { error: uploadErr } = await supabaseAdmin.storage
+            .from(PROPOSAL_STORAGE_BUCKET)
+            .upload(storagePath, f.buffer, {
+              contentType: f.mimeType,
+              upsert: false
+            });
+
+          if (uploadErr) {
+            throw new Error(`Proposal document upload failed for "${f.originalFilename}": ${uploadErr.message}`);
+          }
+
+          uploadedPaths.push(storagePath);
+          docPayloads.push({
+            proposal_id: newProposal.id,
+            document_type: f.documentType === 'approval_letter' ? 'approval_letter' : 'supporting',
+            storage_bucket: PROPOSAL_STORAGE_BUCKET,
+            storage_path: storagePath,
+            original_filename: f.originalFilename,
+            mime_type: f.mimeType,
+            file_size: f.fileSize,
+            letter_id: f.letterId || activeEventDetails?.letterId || null,
+            uploaded_by: req.profile.id,
+            transfer_status: 'pending_approval'
+          });
+        }
+
+        const { data: docRows, error: docInsErr } = await supabaseAdmin
+          .from('proposal_documents')
+          .insert(docPayloads)
+          .select(PROPOSAL_DOC_SELECT);
+
+        if (docInsErr) {
+          throw new Error(`Failed recording proposal document metadata: ${docInsErr.message}`);
+        }
+        insertedDocs = docRows || [];
+
+        const existingDocDetails = (activeEventDetails?.documentDetails && typeof activeEventDetails.documentDetails === 'object')
+          ? activeEventDetails.documentDetails
+          : {};
+
+        await supabaseAdmin
+          .from('proposals')
+          .update({
+            event_details: {
+              ...activeEventDetails,
+              documentDetails: {
+                ...existingDocDetails,
+                hasDocument: true,
+                storageBucket: PROPOSAL_STORAGE_BUCKET,
+                storagePath: uploadedPaths[0],
+                documentCount: insertedDocs.length,
+                storageStatus: 'supabase_temp_pending_approval'
+              }
+            }
+          })
+          .eq('id', newProposal.id);
+      } catch (uploadStageErr) {
+        if (uploadedPaths.length > 0) {
+          await supabaseAdmin.storage.from(PROPOSAL_STORAGE_BUCKET).remove(uploadedPaths).catch(() => {});
+        }
+        await supabaseAdmin.from('proposals').delete().eq('id', newProposal.id).catch(() => {});
+        return res.status(400).json({ success: false, error: uploadStageErr.message });
+      }
+    }
+
+    const formatted = formatProposalRecord(
+      { ...newProposal, proposal_documents: insertedDocs },
+      { includeDriveMetadata: req.profile.role === 'admin' }
+    );
     return res.status(201).json({
       success: true,
       message: `Proposal submitted successfully. Proposal ID: ${formatted.proposalNumber}`,
@@ -870,6 +1021,18 @@ export const executeProposalRejection = async ({ proposalId, adminProfile, remar
   return formatProposalRecord(updated);
 };
 
+// Helper to reload a proposal including its documents after Drive transfer
+async function fetchFormattedProposalWithDocs(proposalId, { includeDriveMetadata = false } = {}) {
+  const { data: propRow } = await supabaseAdmin
+    .from('proposals')
+    .select(`*, profiles:faculty_id(id, name, email, employee_id), academic_years:academic_year_id(id, academic_year, budget), budget_categories:category_id(id, name), proposal_documents(${PROPOSAL_DOC_SELECT})`)
+    .eq('id', proposalId)
+    .maybeSingle();
+
+  if (!propRow) return null;
+  return formatProposalRecord(propRow, { includeDriveMetadata });
+}
+
 // Handler for accepting proposal
 const handleAcceptProposal = async (req, res) => {
   try {
@@ -888,10 +1051,25 @@ const handleAcceptProposal = async (req, res) => {
       dbClient: req.supabase || supabaseAdmin
     });
 
+    // Transfer temporary Supabase Storage proposal documents to Google Drive (isolated from financial approval)
+    let driveTransfer = null;
+    try {
+      driveTransfer = await transferProposalDocumentsToDrive(formatted.dbId || formatted.id);
+    } catch (driveErr) {
+      console.error('Post-approval Drive transfer warning:', driveErr.message);
+      driveTransfer = { status: 'failed', errors: [driveErr.message] };
+    }
+
+    const enrichedProposal =
+      (await fetchFormattedProposalWithDocs(formatted.dbId || formatted.id, {
+        includeDriveMetadata: req.profile.role === 'admin'
+      })) || formatted;
+
     return res.json({
       success: true,
-      message: `Proposal ${formatted.proposalNumber} has been successfully accepted. ₹${formatted.amount.toLocaleString('en-IN')} deducted from category budget.`,
-      proposal: formatted
+      message: `Proposal ${enrichedProposal.proposalNumber} has been successfully accepted. ₹${enrichedProposal.amount.toLocaleString('en-IN')} deducted from category budget.`,
+      proposal: enrichedProposal,
+      driveTransfer
     });
   } catch (err) {
     console.error('Error accepting proposal:', err);
@@ -990,10 +1168,25 @@ const handlePatchStatus = async (req, res) => {
           remarks,
           dbClient: req.supabase || supabaseAdmin
         });
+
+        let driveTransfer = null;
+        try {
+          driveTransfer = await transferProposalDocumentsToDrive(formatted.dbId || formatted.id);
+        } catch (driveErr) {
+          console.error('Post-approval Drive transfer warning:', driveErr.message);
+          driveTransfer = { status: 'failed', errors: [driveErr.message] };
+        }
+
+        const enrichedProposal =
+          (await fetchFormattedProposalWithDocs(formatted.dbId || formatted.id, {
+            includeDriveMetadata: req.profile.role === 'admin'
+          })) || formatted;
+
         return res.json({
           success: true,
-          message: `Proposal ${formatted.proposalNumber} has been approved.`,
-          proposal: formatted
+          message: `Proposal ${enrichedProposal.proposalNumber} has been approved.`,
+          proposal: enrichedProposal,
+          driveTransfer
         });
       }
 
@@ -1165,6 +1358,92 @@ router.post('/:id/cancel-review', authenticateUser, requireAdmin, async (req, re
   } catch (err) {
     console.error('Error reviewing proposal cancellation:', err);
     return res.status(500).json({ success: false, error: 'Failed to review cancellation request.' });
+  }
+});
+
+// GET /api/proposals/:id/documents/:docId/content - Securely stream proposal document (Supabase Storage or Google Drive)
+router.get('/:id/documents/:docId/content', authenticateUser, async (req, res) => {
+  try {
+    const { id, docId } = req.params;
+    const isDownload = req.query.download === 'true';
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+
+    const { data: proposal, error: propErr } = await supabaseAdmin
+      .from('proposals')
+      .select('id, faculty_id')
+      .eq(isUuid ? 'id' : 'proposal_number', id)
+      .maybeSingle();
+
+    if (propErr) {
+      return res.status(400).json({ success: false, error: propErr.message });
+    }
+    if (!proposal) {
+      return res.status(404).json({ success: false, error: 'Proposal not found.' });
+    }
+
+    const isPrivileged = req.profile.role === 'admin' || req.profile.role === 'hod';
+    if (!isPrivileged && proposal.faculty_id !== req.profile.id) {
+      return res.status(403).json({ success: false, error: 'Forbidden: You cannot access another faculty member\'s proposal documents.' });
+    }
+
+    const { data: doc, error: docErr } = await supabaseAdmin
+      .from('proposal_documents')
+      .select('*')
+      .eq('id', docId)
+      .eq('proposal_id', proposal.id)
+      .maybeSingle();
+
+    if (docErr) {
+      return res.status(400).json({ success: false, error: docErr.message });
+    }
+    if (!doc) {
+      return res.status(404).json({ success: false, error: 'Proposal document not found.' });
+    }
+
+    const buffer = await fetchDocumentBinaryContent(doc);
+    const safeFilename = String(doc.drive_filename || doc.original_filename || 'proposal-document.pdf').replace(/"/g, '');
+    res.setHeader('Content-Type', doc.mime_type || 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `${isDownload ? 'attachment' : 'inline'}; filename="${safeFilename}"`
+    );
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.send(buffer);
+  } catch (err) {
+    console.error('Error streaming proposal document content:', err.message);
+    return res.status(500).json({ success: false, error: err.message || 'Failed to retrieve proposal document.' });
+  }
+});
+
+// POST /api/proposals/:id/documents/retry-drive - Admin manually retries Drive transfer for an Approved proposal
+router.post('/:id/documents/retry-drive', authenticateUser, requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+    const { data: proposal } = await supabaseAdmin
+      .from('proposals')
+      .select('id, status')
+      .eq(isUuid ? 'id' : 'proposal_number', id)
+      .maybeSingle();
+
+    if (!proposal) {
+      return res.status(404).json({ success: false, error: 'Proposal not found.' });
+    }
+    if (!['approved', 'accepted'].includes(String(proposal.status || '').toLowerCase())) {
+      return res.status(400).json({ success: false, error: 'Only Approved proposals can be uploaded to Google Drive.' });
+    }
+
+    const result = await transferProposalDocumentsToDrive(proposal.id);
+    const updatedProposal = await fetchFormattedProposalWithDocs(proposal.id, { includeDriveMetadata: true });
+
+    return res.json({
+      success: true,
+      result,
+      proposal: updatedProposal
+    });
+  } catch (err) {
+    console.error('Error retrying proposal Drive upload:', err.message);
+    return res.status(500).json({ success: false, error: err.message || 'Failed retrying Google Drive upload.' });
   }
 });
 

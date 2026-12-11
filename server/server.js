@@ -13,7 +13,9 @@ import categoriesRoutes from './routes/categories.js';
 import transactionsRoutes from './routes/transactions.js';
 import academicYearsRoutes from './routes/academicYears.js';
 import notificationsRoutes from './routes/notifications.js';
+import googleDriveRoutes from './routes/googleDrive.js';
 import { supabaseAdmin } from './supabaseClient.js';
+import { runPendingDriveTransfers } from './services/documentTransferService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -65,6 +67,7 @@ app.use('/api/dashboard', (req, res, next) => {
 app.use('/api/academic-years', academicYearsRoutes);
 app.use('/api/transactions', transactionsRoutes);
 app.use('/api/notifications', notificationsRoutes);
+app.use('/api/google-drive', googleDriveRoutes);
 
 // Global 404 handler for unmatched API routes
 app.use((req, res) => {
@@ -92,6 +95,41 @@ const RETENTION_HOURS = 24;
 
 export const cleanupExpiredRejectedProposals = async () => {
   try {
+    const cutoffTime = new Date(Date.now() - RETENTION_HOURS * 60 * 60 * 1000).toISOString();
+
+    // 0. Clean up any temporary Supabase Storage files linked to expired rejected proposals first
+    try {
+      const { data: expiredProps } = await supabaseAdmin
+        .from('proposals')
+        .select('id')
+        .or('status.eq.Rejected,status.eq.rejected')
+        .not('rejected_at', 'is', null)
+        .lte('rejected_at', cutoffTime);
+
+      if (expiredProps && expiredProps.length > 0) {
+        const expIds = expiredProps.map((p) => p.id);
+        const { data: propDocs } = await supabaseAdmin
+          .from('proposal_documents')
+          .select('storage_bucket, storage_path')
+          .in('proposal_id', expIds);
+
+        if (propDocs && propDocs.length > 0) {
+          const byBucket = new Map();
+          propDocs.forEach((d) => {
+            if (!d.storage_path) return;
+            const b = d.storage_bucket || 'proposal-documents';
+            if (!byBucket.has(b)) byBucket.set(b, []);
+            byBucket.get(b).push(d.storage_path);
+          });
+          for (const [bucket, paths] of byBucket.entries()) {
+            await supabaseAdmin.storage.from(bucket).remove(paths).catch(() => {});
+          }
+        }
+      }
+    } catch {
+      // Ignore if proposal_documents table is not yet migrated
+    }
+
     // 1. Try PostgreSQL RPC cleanup function first
     try {
       const { data: rpcCount, error: rpcErr } = await supabaseAdmin.rpc('cleanup_expired_rejected_proposals');
@@ -104,8 +142,6 @@ export const cleanupExpiredRejectedProposals = async () => {
     }
 
     // 2. Query proposals rejected > 24 hours ago
-    const cutoffTime = new Date(Date.now() - RETENTION_HOURS * 60 * 60 * 1000).toISOString();
-
     const { data: expired, error: fetchErr } = await supabaseAdmin
       .from('proposals')
       .select('id, proposal_number, status, rejected_at')
@@ -158,6 +194,10 @@ app.listen(PORT, () => {
   // Run cleanup 5 seconds after boot, then every 10 minutes continuously
   setTimeout(cleanupExpiredRejectedProposals, 5000);
   setInterval(cleanupExpiredRejectedProposals, 10 * 60 * 1000);
+
+  // Run pending Google Drive document sync/retry 15 seconds after boot, then every 2 minutes
+  setTimeout(() => runPendingDriveTransfers().catch(() => {}), 15000);
+  setInterval(() => runPendingDriveTransfers().catch(() => {}), 2 * 60 * 1000);
 });
 
 export default app;

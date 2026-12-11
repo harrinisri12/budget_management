@@ -4,12 +4,14 @@ import { Badge } from '../components/common/Badge';
 import { TableSkeleton } from '../components/common/Skeleton';
 import { useAuth } from '../context/AuthContext';
 import { useBudget } from '../context/BudgetContext';
-import { exportProposalsToExcel, getProposalFileLink } from '../utils/excelExport';
+import { exportProposalsToExcel } from '../utils/excelExport';
 import {
   CheckCircle2,
   XCircle,
   AlertCircle,
   Eye,
+  Download,
+  FileText,
   Filter,
   Clock,
   Check,
@@ -17,6 +19,7 @@ import {
   AlertTriangle,
   FileSpreadsheet,
   Loader2,
+  RefreshCw,
   Search
 } from 'lucide-react';
 
@@ -31,6 +34,8 @@ export const AdminProposalsPage = () => {
     acceptProposal,
     rejectProposal,
     reviewProposalCancellation,
+    getProposalDocumentUrl,
+    retryProposalDriveUpload,
     facultyList,
     showToast,
     loading
@@ -44,15 +49,77 @@ export const AdminProposalsPage = () => {
   const [selectedProposal, setSelectedProposal] = useState(null);
   const [adminRemarks, setAdminRemarks] = useState('');
   const [actionLoadingId, setActionLoadingId] = useState(null);
+  const [docLoadingId, setDocLoadingId] = useState(null);
+  const [previewDoc, setPreviewDoc] = useState(null);
+  const [retryingDriveId, setRetryingDriveId] = useState(null);
 
   // Active academic year label
   const ayLabel = activeAcademicYear
     ? (activeAcademicYear.name || activeAcademicYear.academicYear || `${activeAcademicYear.startYear} - ${activeAcademicYear.endYear}`)
     : 'Active Academic Session';
 
+  const closePreviewDoc = () => {
+    if (previewDoc?.isObjectUrl && previewDoc?.url) {
+      try { URL.revokeObjectURL(previewDoc.url); } catch { /* ignore */ }
+    }
+    setPreviewDoc(null);
+  };
+
+  const closeReviewModal = () => {
+    closePreviewDoc();
+    setSelectedProposal(null);
+  };
+
   const handleOpenReview = (prop) => {
+    closePreviewDoc();
     setSelectedProposal(prop);
     setAdminRemarks(prop.adminRemarks || '');
+  };
+
+  const activeProposal = useMemo(() => {
+    if (!selectedProposal) return null;
+    const key = selectedProposal.dbId || selectedProposal.id;
+    return (proposals || []).find((p) => (p.dbId || p.id) === key) || selectedProposal;
+  }, [selectedProposal, proposals]);
+
+  const handleProposalDocAction = async (proposalId, doc, download = false) => {
+    setDocLoadingId(`${doc.id}:${download ? 'dl' : 'view'}`);
+    try {
+      const res = await getProposalDocumentUrl(proposalId, doc.id, { download });
+      if (res?.success && res.url) {
+        if (download) {
+          const a = document.createElement('a');
+          a.href = res.url;
+          a.download = doc.driveFilename || doc.originalFilename || 'proposal-document.pdf';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          if (res.isObjectUrl) {
+            setTimeout(() => { try { URL.revokeObjectURL(res.url); } catch { /* ignore */ } }, 10000);
+          }
+        } else {
+          closePreviewDoc();
+          setPreviewDoc({
+            url: res.url,
+            isObjectUrl: res.isObjectUrl,
+            filename: doc.driveFilename || doc.originalFilename,
+            mimeType: doc.mimeType || res.mimeType
+          });
+        }
+      }
+    } finally {
+      setDocLoadingId(null);
+    }
+  };
+
+  const handleRetryDrive = async (proposalId) => {
+    if (!isAdmin || retryingDriveId) return;
+    setRetryingDriveId(proposalId);
+    try {
+      await retryProposalDriveUpload(proposalId);
+    } finally {
+      setRetryingDriveId(null);
+    }
   };
 
   const handleAccept = async (prop) => {
@@ -659,7 +726,7 @@ export const AdminProposalsPage = () => {
         {/* ---------------------------------------------------------------------- */}
         {selectedProposal && (
           <div
-            onClick={() => setSelectedProposal(null)}
+            onClick={closeReviewModal}
             className="cbm-modal-backdrop"
           >
             <div
@@ -741,26 +808,134 @@ export const AdminProposalsPage = () => {
                     </p>
                   </div>
 
-                  <div style={{ gridColumn: 'span 2', borderTop: '1px solid var(--border-subtle)', paddingTop: 6 }}>
-                    <span style={{ fontSize: 10.5, color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Uploaded File Link</span>
-                    <div style={{ fontSize: 12.5, fontWeight: 600, marginTop: 2 }}>
-                      {(() => {
-                        const fileLink = getProposalFileLink(selectedProposal);
-                        if (fileLink && fileLink !== 'Not Uploaded') {
-                          return (
-                            <a
-                              href={fileLink}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              style={{ color: 'var(--primary)', textDecoration: 'underline', display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                            >
-                              📄 Open Uploaded Document (Google Drive)
-                            </a>
-                          );
-                        }
-                        return <span style={{ color: 'var(--text-muted)' }}>Not Uploaded</span>;
-                      })()}
+                  <div style={{ gridColumn: 'span 2', borderTop: '1px solid var(--border-subtle)', paddingTop: 8 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, flexWrap: 'wrap', gap: 6 }}>
+                      <span style={{ fontSize: 10.5, color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>
+                        Proposal Supporting Documents ({activeProposal?.documents?.length || 0})
+                      </span>
+                      {isAdmin &&
+                        ['approved', 'accepted'].includes(String(activeProposal?.status || '').toLowerCase()) &&
+                        (activeProposal?.documents || []).some((d) => d.transferStatus === 'failed' || d.transferStatus === 'queued') && (
+                          <button
+                            type="button"
+                            disabled={retryingDriveId === (activeProposal.dbId || activeProposal.id)}
+                            onClick={() => handleRetryDrive(activeProposal.dbId || activeProposal.id)}
+                            className="cbm-btn cbm-btn-outline cbm-btn-sm"
+                            style={{ height: 24, fontSize: 11, padding: '0 8px' }}
+                          >
+                            <RefreshCw size={11} />
+                            <span>
+                              {retryingDriveId === (activeProposal.dbId || activeProposal.id) ? 'Syncing...' : 'Retry Google Drive Upload'}
+                            </span>
+                          </button>
+                        )}
                     </div>
+
+                    {Array.isArray(activeProposal?.documents) && activeProposal.documents.length > 0 ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        {activeProposal.documents.map((doc) => {
+                          const propUuid = activeProposal.dbId || activeProposal.id;
+                          const st = doc.transferStatus || 'pending_approval';
+                          const statusLabel =
+                            st === 'completed'
+                              ? 'Stored in Google Drive'
+                              : st === 'failed'
+                                ? 'Drive Sync Failed'
+                                : st === 'queued' || st === 'uploading' || st === 'verifying'
+                                  ? 'Queued for Drive'
+                                  : 'Pending Approval (Temp Storage)';
+                          const statusColor =
+                            st === 'completed'
+                              ? 'var(--success-text)'
+                              : st === 'failed'
+                                ? 'var(--danger-text)'
+                                : 'var(--gold-text)';
+
+                          return (
+                            <div
+                              key={doc.id}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                padding: '7px 10px',
+                                border: '1px solid var(--border)',
+                                borderRadius: 'var(--radius-sm)',
+                                backgroundColor: '#FFFFFF',
+                                gap: 8,
+                                flexWrap: 'wrap'
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                                <FileText size={14} color="var(--primary)" style={{ flexShrink: 0 }} />
+                                <div style={{ minWidth: 0 }}>
+                                  <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-heading)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    {doc.driveFilename || doc.originalFilename}
+                                  </div>
+                                  <div style={{ fontSize: 10.5, color: 'var(--text-muted)', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                    <span>{doc.letterId ? `Letter: ${doc.letterId}` : doc.documentType}</span>
+                                    <span>•</span>
+                                    <span style={{ fontWeight: 700, color: statusColor }}>{statusLabel}</span>
+                                  </div>
+                                  {doc.lastError && st === 'failed' && (
+                                    <div style={{ fontSize: 10.5, color: 'var(--danger-text)' }}>{doc.lastError}</div>
+                                  )}
+                                </div>
+                              </div>
+                              <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                                <button
+                                  type="button"
+                                  disabled={docLoadingId === `${doc.id}:view`}
+                                  onClick={() => handleProposalDocAction(propUuid, doc, false)}
+                                  className="cbm-btn cbm-btn-outline cbm-btn-sm"
+                                  style={{ height: 26, fontSize: 11, padding: '0 8px' }}
+                                >
+                                  <Eye size={11} />
+                                  <span>Preview</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={docLoadingId === `${doc.id}:dl`}
+                                  onClick={() => handleProposalDocAction(propUuid, doc, true)}
+                                  className="cbm-btn cbm-btn-outline cbm-btn-sm"
+                                  style={{ height: 26, fontSize: 11, padding: '0 8px' }}
+                                >
+                                  <Download size={11} />
+                                  <span>Download</span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : selectedProposal.eventDetails?.documentDetails?.fileName ? (
+                      <div style={{ fontSize: 12, color: 'var(--text-body)' }}>
+                        📄 {selectedProposal.eventDetails.documentDetails.fileName}
+                        {selectedProposal.eventDetails?.letterId ? ` (Letter ID: ${selectedProposal.eventDetails.letterId})` : ''}
+                      </div>
+                    ) : (
+                      <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>No document uploaded</span>
+                    )}
+
+                    {previewDoc && (
+                      <div style={{ marginTop: 10, border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', padding: 10, backgroundColor: '#FFFFFF' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                          <span style={{ fontSize: 12, fontWeight: 700 }}>{previewDoc.filename}</span>
+                          <button type="button" onClick={closePreviewDoc} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 11.5, color: 'var(--text-muted)' }}>
+                            Close Preview
+                          </button>
+                        </div>
+                        {previewDoc.mimeType?.startsWith('image/') ? (
+                          <img src={previewDoc.url} alt={previewDoc.filename} style={{ maxWidth: '100%', maxHeight: 340, display: 'block', margin: '0 auto', borderRadius: 4 }} />
+                        ) : previewDoc.mimeType === 'application/pdf' ? (
+                          <iframe src={previewDoc.url} title={previewDoc.filename} style={{ width: '100%', height: 380, border: 'none', borderRadius: 4 }} />
+                        ) : (
+                          <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: 0 }}>
+                            Inline preview unavailable for this format. Use Download to open the file.
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -1062,7 +1237,7 @@ export const AdminProposalsPage = () => {
               </div>
 
               <button
-                onClick={() => setSelectedProposal(null)}
+                onClick={closeReviewModal}
                 style={{
                   width: '100%',
                   padding: '8px',

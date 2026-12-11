@@ -16,6 +16,14 @@ import { slugify } from '../utils/slugify';
 import { api } from '../lib/api';
 import { supabase } from '../lib/supabase';
 
+const readFileAsBase64 = (file) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error(`Failed to read file "${file.name}".`));
+    reader.readAsDataURL(file);
+  });
+
 export const NewProposalPage = () => {
   const { user } = useAuth();
   const {
@@ -397,9 +405,10 @@ export const NewProposalPage = () => {
   const [proposedAmount, setProposedAmount] = useState('');
   const [budgetRemarks, setBudgetRemarks] = useState('');
 
-  // Step 3: Sanction / Reference Letter ID and Uploaded PDF File
+  // Step 3: Sanction / Reference Letter ID and Uploaded PDF File + optional supporting docs
   const [letterId, setLetterId] = useState('');
   const [letterFile, setLetterFile] = useState(null);
+  const [supportingFiles, setSupportingFiles] = useState([]);
 
   // Authoritative Budget Metrics
   const metrics = (typeof getFacultyMetrics === 'function' ? getFacultyMetrics(user?.email) : null) || {};
@@ -518,6 +527,35 @@ export const NewProposalPage = () => {
         ? `${effectiveDurationHours} Hour${effectiveDurationHours === 1 ? '' : 's'}`
         : (computedHackathonDuration?.isValid ? computedHackathonDuration.displayText : null);
 
+      if (!letterFile?.file) {
+        setSubmissionError('The Approval Form / Letter PDF file could not be read. Please re-attach it.');
+        setIsSubmitting(false);
+        return;
+      }
+
+      const encodedDocuments = [];
+      const letterBase64 = await readFileAsBase64(letterFile.file);
+      encodedDocuments.push({
+        documentType: 'approval_letter',
+        letterId: trimmedLetterId,
+        filename: letterFile.name,
+        mimeType: letterFile.type || 'application/pdf',
+        size: letterFile.size,
+        base64: letterBase64
+      });
+
+      for (const extraFile of supportingFiles) {
+        const extraBase64 = await readFileAsBase64(extraFile);
+        encodedDocuments.push({
+          documentType: 'supporting',
+          letterId: trimmedLetterId,
+          filename: extraFile.name,
+          mimeType: extraFile.type,
+          size: extraFile.size,
+          base64: extraBase64
+        });
+      }
+
       // Document details metadata (Letter ID & PDF)
       const documentDetails = {
         letterId: trimmedLetterId,
@@ -526,7 +564,8 @@ export const NewProposalPage = () => {
         fileType: letterFile.type || 'application/pdf',
         uploadedAt: letterFile.uploadedAt || new Date().toISOString(),
         hasDocument: true,
-        storageStatus: 'metadata_only_no_cloud_bucket'
+        documentCount: encodedDocuments.length,
+        storageStatus: 'supabase_temp_pending_approval'
       };
 
       // Build rich, structured event details payload
@@ -582,7 +621,8 @@ export const NewProposalPage = () => {
         programDate: resolvedProgramDate,
         guestDetails: formattedGuestDetails,
         eventDetails: richEventDetails,
-        amount: totalProposedAmount
+        amount: totalProposedAmount,
+        documents: encodedDocuments
       };
 
       const result = await addProposal(payload);
@@ -620,6 +660,7 @@ export const NewProposalPage = () => {
       try { URL.revokeObjectURL(letterFile.previewUrl); } catch { /* ignore */ }
     }
     setLetterFile(null);
+    setSupportingFiles([]);
     setSubmittedProposal(null);
     setSubmissionError('');
     setCurrentStep(1);
@@ -755,6 +796,8 @@ export const NewProposalPage = () => {
               onLetterIdChange={setLetterId}
               letterFile={letterFile}
               onLetterFileChange={setLetterFile}
+              supportingFiles={supportingFiles}
+              onSupportingFilesChange={setSupportingFiles}
               onBack={() => setCurrentStep(1)}
               onContinue={handleContinueStep2}
             />
@@ -783,6 +826,7 @@ export const NewProposalPage = () => {
               hackathonDurationHours={hackathonDurationHours}
               letterId={letterId}
               letterFile={letterFile}
+              supportingFiles={supportingFiles}
               eventData={eventData}
               fundingSource={fundingSource}
               budgetRemarks={budgetRemarks}

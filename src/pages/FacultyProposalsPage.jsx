@@ -8,6 +8,8 @@ import { TableSkeleton } from '../components/common/Skeleton';
 import {
   Plus,
   Eye,
+  Download,
+  FileText,
   Search,
   Filter,
   CheckCircle2,
@@ -19,16 +21,60 @@ import {
 export const FacultyProposalsPage = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { getFacultyMetrics, requestProposalCancellation, loading } = useBudget();
+  const { getFacultyMetrics, requestProposalCancellation, getProposalDocumentUrl, loading } = useBudget();
 
   const metrics = getFacultyMetrics(user?.email);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [selectedProposal, setSelectedProposal] = useState(null);
+  const [docLoadingId, setDocLoadingId] = useState(null);
+  const [previewDoc, setPreviewDoc] = useState(null);
   const [cancelTarget, setCancelTarget] = useState(null);
   const [cancelReason, setCancelReason] = useState('');
   const [isCancelling, setIsCancelling] = useState(false);
+
+  const closePreviewDoc = () => {
+    if (previewDoc?.isObjectUrl && previewDoc?.url) {
+      try { URL.revokeObjectURL(previewDoc.url); } catch { /* ignore */ }
+    }
+    setPreviewDoc(null);
+  };
+
+  const closeProposalModal = () => {
+    closePreviewDoc();
+    setSelectedProposal(null);
+  };
+
+  const handleFacultyDocAction = async (proposalId, doc, download = false) => {
+    setDocLoadingId(`${doc.id}:${download ? 'dl' : 'view'}`);
+    try {
+      const res = await getProposalDocumentUrl(proposalId, doc.id, { download });
+      if (res?.success && res.url) {
+        if (download) {
+          const a = document.createElement('a');
+          a.href = res.url;
+          a.download = doc.originalFilename || 'proposal-document.pdf';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          if (res.isObjectUrl) {
+            setTimeout(() => { try { URL.revokeObjectURL(res.url); } catch { /* ignore */ } }, 10000);
+          }
+        } else {
+          closePreviewDoc();
+          setPreviewDoc({
+            url: res.url,
+            isObjectUrl: res.isObjectUrl,
+            filename: doc.originalFilename,
+            mimeType: doc.mimeType || res.mimeType
+          });
+        }
+      }
+    } finally {
+      setDocLoadingId(null);
+    }
+  };
 
   const proposals = useMemo(() => metrics?.proposals || [], [metrics?.proposals]);
 
@@ -412,7 +458,7 @@ export const FacultyProposalsPage = () => {
 
         {/* FULL PROPOSAL DETAILS MODAL */}
         {selectedProposal && (
-          <div onClick={() => setSelectedProposal(null)} className="cbm-modal-backdrop">
+          <div onClick={closeProposalModal} className="cbm-modal-backdrop">
             <div
               onClick={(e) => e.stopPropagation()}
               className="cbm-modal-content"
@@ -475,12 +521,12 @@ export const FacultyProposalsPage = () => {
                   </div>
                 </div>
 
-                {/* Letter ID & Document Link if any */}
+                {/* Letter ID & Uploaded Supporting Documents (Never expose Drive URLs directly) */}
                 {(selectedProposal.eventDetails?.letterId ||
                   selectedProposal.eventDetails?.documentDetails?.letterId ||
                   selectedProposal.eventDetails?.documentDetails?.fileName ||
-                  selectedProposal.eventDetails?.documentDetails?.driveUrl) && (
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: 12, paddingBottom: 8, borderBottom: '1px solid var(--border-subtle)' }}>
+                  (selectedProposal.documents && selectedProposal.documents.length > 0)) && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingBottom: 8, borderBottom: '1px solid var(--border-subtle)' }}>
                       <div>
                         <span style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Approval Form / Letter ID</span>
                         <p style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-heading)', marginTop: 1 }}>
@@ -489,24 +535,88 @@ export const FacultyProposalsPage = () => {
                       </div>
 
                       <div>
-                        <span style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Document</span>
-                        <p style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--primary)', marginTop: 1 }}>
-                          {selectedProposal.eventDetails?.documentDetails?.driveUrl ? (
-                            <a
-                              href={selectedProposal.eventDetails.documentDetails.driveUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              style={{ color: 'var(--primary)', textDecoration: 'underline' }}
-                            >
-                              📄 View Google Drive File
-                            </a>
-                          ) : selectedProposal.eventDetails?.documentDetails?.fileName ? (
-                            `📄 ${selectedProposal.eventDetails.documentDetails.fileName}`
-                          ) : (
-                            'No document attached'
-                          )}
-                        </p>
+                        <span style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600, display: 'block', marginBottom: 4 }}>
+                          Submitted Documents ({selectedProposal.documents?.length || (selectedProposal.eventDetails?.documentDetails?.fileName ? 1 : 0)})
+                        </span>
+
+                        {Array.isArray(selectedProposal.documents) && selectedProposal.documents.length > 0 ? (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                            {selectedProposal.documents.map((doc) => {
+                              const propUuid = selectedProposal.dbId || selectedProposal.id;
+                              return (
+                                <div
+                                  key={doc.id}
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    padding: '6px 10px',
+                                    borderRadius: 'var(--radius-sm)',
+                                    border: '1px solid var(--border)',
+                                    backgroundColor: '#FFFFFF',
+                                    gap: 8
+                                  }}
+                                >
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                                    <FileText size={13} color="var(--primary)" style={{ flexShrink: 0 }} />
+                                    <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-heading)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                      {doc.originalFilename}
+                                    </span>
+                                  </div>
+                                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                                    <button
+                                      type="button"
+                                      disabled={docLoadingId === `${doc.id}:view`}
+                                      onClick={() => handleFacultyDocAction(propUuid, doc, false)}
+                                      className="cbm-btn cbm-btn-outline cbm-btn-sm"
+                                      style={{ height: 24, fontSize: 11, padding: '0 8px' }}
+                                    >
+                                      <Eye size={11} />
+                                      <span>Preview</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={docLoadingId === `${doc.id}:dl`}
+                                      onClick={() => handleFacultyDocAction(propUuid, doc, true)}
+                                      className="cbm-btn cbm-btn-outline cbm-btn-sm"
+                                      style={{ height: 24, fontSize: 11, padding: '0 8px' }}
+                                    >
+                                      <Download size={11} />
+                                      <span>Download</span>
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ) : selectedProposal.eventDetails?.documentDetails?.fileName ? (
+                          <p style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-heading)', marginTop: 1 }}>
+                            📄 {selectedProposal.eventDetails.documentDetails.fileName}
+                          </p>
+                        ) : (
+                          <p style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 1 }}>No document attached</p>
+                        )}
                       </div>
+
+                      {previewDoc && (
+                        <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', padding: 10, backgroundColor: 'var(--bg-page)' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                            <span style={{ fontSize: 12, fontWeight: 700 }}>{previewDoc.filename}</span>
+                            <button type="button" onClick={closePreviewDoc} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 11.5, color: 'var(--text-muted)' }}>
+                              Close Preview
+                            </button>
+                          </div>
+                          {previewDoc.mimeType?.startsWith('image/') ? (
+                            <img src={previewDoc.url} alt={previewDoc.filename} style={{ maxWidth: '100%', maxHeight: 320, display: 'block', margin: '0 auto', borderRadius: 4 }} />
+                          ) : previewDoc.mimeType === 'application/pdf' ? (
+                            <iframe src={previewDoc.url} title={previewDoc.filename} style={{ width: '100%', height: 340, border: 'none', borderRadius: 4 }} />
+                          ) : (
+                            <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: 0 }}>
+                              Inline preview unavailable for this format. Use Download to open the file.
+                            </p>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -597,7 +707,7 @@ export const FacultyProposalsPage = () => {
 
               {/* Close Modal */}
               <button
-                onClick={() => setSelectedProposal(null)}
+                onClick={closeProposalModal}
                 style={{
                   width: '100%',
                   padding: 8,

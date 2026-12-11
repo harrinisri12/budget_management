@@ -65,6 +65,8 @@ export const Step2ProposalDetailsAndBudget = ({
   onLetterIdChange,
   letterFile = null,
   onLetterFileChange,
+  supportingFiles = [],
+  onSupportingFilesChange,
   // Navigation
   onBack,
   onContinue
@@ -1220,6 +1222,90 @@ export const Step2ProposalDetailsAndBudget = ({
               >
                 <AlertCircle size={12} style={{ flexShrink: 0 }} />
                 <span>{fileError}</span>
+              </div>
+            )}
+
+            {/* Optional Additional Supporting Documents */}
+            {onSupportingFilesChange && (
+              <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px dashed var(--border)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
+                  <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-heading)' }}>
+                    Additional Supporting Documents <span style={{ fontSize: 10.5, fontWeight: 400, color: 'var(--text-muted)' }}>(Optional — Brochures, Quotes, Schedules)</span>
+                  </span>
+                  <label
+                    htmlFor="proposal-extra-docs-input"
+                    className="cbm-btn cbm-btn-outline cbm-btn-sm"
+                    style={{ height: 26, fontSize: 11, padding: '0 10px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                  >
+                    <Plus size={11} />
+                    <span>Add Files</span>
+                    <input
+                      id="proposal-extra-docs-input"
+                      type="file"
+                      multiple
+                      accept=".pdf,.jpg,.jpeg,.png,.webp,.xls,.xlsx,.csv"
+                      style={{ display: 'none' }}
+                      onChange={(e) => {
+                        const incoming = Array.from(e.target.files || []);
+                        e.target.value = '';
+                        if (!incoming.length) return;
+                        setFileError('');
+                        const allowedExts = new Set(['pdf', 'jpg', 'jpeg', 'png', 'webp', 'xls', 'xlsx', 'csv']);
+                        const next = [...supportingFiles];
+                        for (const f of incoming) {
+                          if (next.length >= 9) {
+                            setFileError('Maximum 9 additional supporting documents allowed.');
+                            break;
+                          }
+                          const ext = f.name.split('.').pop()?.toLowerCase() || '';
+                          if (!allowedExts.has(ext)) {
+                            setFileError(`Unsupported file type "${f.name}".`);
+                            continue;
+                          }
+                          if (f.size <= 0 || f.size > 10 * 1024 * 1024) {
+                            setFileError(`"${f.name}" must be between 1 byte and 10 MB.`);
+                            continue;
+                          }
+                          const dup = next.some((ex) => ex.name === f.name && ex.size === f.size);
+                          if (!dup) next.push(f);
+                        }
+                        onSupportingFilesChange(next);
+                      }}
+                    />
+                  </label>
+                </div>
+
+                {supportingFiles.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {supportingFiles.map((f, idx) => (
+                      <div
+                        key={`${f.name}-${f.size}-${idx}`}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          padding: '3px 8px',
+                          borderRadius: 'var(--radius-sm)',
+                          backgroundColor: '#FFFFFF',
+                          border: '1px solid var(--border)',
+                          fontSize: 11.5
+                        }}
+                      >
+                        <FileText size={12} color="var(--primary)" />
+                        <span style={{ fontWeight: 600, color: 'var(--text-heading)' }}>{f.name}</span>
+                        <span style={{ color: 'var(--text-muted)', fontSize: 10.5 }}>({formatFileSize(f.size)})</span>
+                        <button
+                          type="button"
+                          onClick={() => onSupportingFilesChange(supportingFiles.filter((_, i) => i !== idx))}
+                          style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', padding: 0, display: 'inline-flex' }}
+                          title="Remove supporting file"
+                        >
+                          <Trash2 size={11} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>

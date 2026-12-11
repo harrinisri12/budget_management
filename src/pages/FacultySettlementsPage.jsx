@@ -304,6 +304,13 @@ export const FacultySettlementsPage = () => {
     }
   };
 
+  const clearPreviewDoc = () => {
+    if (previewDoc?.isObjectUrl && previewDoc?.url) {
+      try { URL.revokeObjectURL(previewDoc.url); } catch { /* ignore */ }
+    }
+    setPreviewDoc(null);
+  };
+
   const handleOpenEvidence = async (settlementId, doc, download = false) => {
     setDocLoadingId(`${doc.id}:${download ? 'dl' : 'view'}`);
     try {
@@ -313,16 +320,23 @@ export const FacultySettlementsPage = () => {
           const a = document.createElement('a');
           a.href = res.url;
           a.download = doc.originalFilename || 'evidence';
-          a.target = '_blank';
-          a.rel = 'noopener noreferrer';
+          if (!res.isObjectUrl) {
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+          }
           document.body.appendChild(a);
           a.click();
           document.body.removeChild(a);
+          if (res.isObjectUrl) {
+            setTimeout(() => { try { URL.revokeObjectURL(res.url); } catch { /* ignore */ } }, 10000);
+          }
         } else {
+          clearPreviewDoc();
           setPreviewDoc({
             url: res.url,
+            isObjectUrl: res.isObjectUrl,
             filename: doc.originalFilename,
-            mimeType: doc.mimeType
+            mimeType: doc.mimeType || res.mimeType
           });
         }
       }
@@ -1003,7 +1017,7 @@ export const FacultySettlementsPage = () => {
 
         {/* VIEW SUBMITTED SETTLEMENT & EVIDENCE MODAL */}
         {viewingSettlement && (
-          <div onClick={() => { setViewingSettlement(null); setPreviewDoc(null); }} className="cbm-modal-backdrop" role="dialog" aria-modal="true">
+          <div onClick={() => { setViewingSettlement(null); clearPreviewDoc(); }} className="cbm-modal-backdrop" role="dialog" aria-modal="true">
             <div
               onClick={(e) => e.stopPropagation()}
               className="cbm-modal-content"
@@ -1146,7 +1160,7 @@ export const FacultySettlementsPage = () => {
                             Open in new tab
                           </a>
                         )}
-                        <button type="button" onClick={() => setPreviewDoc(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 11.5, color: 'var(--text-muted)' }}>
+                        <button type="button" onClick={clearPreviewDoc} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 11.5, color: 'var(--text-muted)' }}>
                           Close Preview
                         </button>
                       </div>
@@ -1168,7 +1182,7 @@ export const FacultySettlementsPage = () => {
 
                 <button
                   type="button"
-                  onClick={() => { setViewingSettlement(null); setPreviewDoc(null); }}
+                  onClick={() => { setViewingSettlement(null); clearPreviewDoc(); }}
                   className="cbm-btn cbm-btn-outline"
                   style={{ width: '100%', height: 36, marginTop: 4 }}
                 >

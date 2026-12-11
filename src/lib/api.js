@@ -96,10 +96,43 @@ async function request(endpoint, options = {}, hasRetriedAuth = false) {
   return data;
 }
 
+async function fetchBlob(endpoint, hasRetriedAuth = false) {
+  const url = `${API_BASE_URL}${endpoint}`;
+  const token = await getValidAccessToken(hasRetriedAuth);
+
+  const response = await fetch(url, {
+    method: 'GET',
+    headers: token ? { Authorization: `Bearer ${token}` } : {}
+  });
+
+  if (response.status === 401 && !hasRetriedAuth) {
+    const freshToken = await getValidAccessToken(true);
+    if (freshToken && freshToken !== token) {
+      return fetchBlob(endpoint, true);
+    }
+  }
+
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    const error = new Error(data.error || data.message || `Failed to load document (${response.status})`);
+    error.status = response.status;
+    throw error;
+  }
+
+  const blob = await response.blob();
+  return {
+    blob,
+    url: URL.createObjectURL(blob),
+    isObjectUrl: true,
+    contentType: response.headers.get('Content-Type') || blob.type
+  };
+}
+
 export const api = {
   get: (endpoint) => request(endpoint, { method: 'GET' }),
   post: (endpoint, body) => request(endpoint, { method: 'POST', body: JSON.stringify(body) }),
   patch: (endpoint, body) => request(endpoint, { method: 'PATCH', body: JSON.stringify(body) }),
   put: (endpoint, body) => request(endpoint, { method: 'PUT', body: JSON.stringify(body) }),
-  delete: (endpoint) => request(endpoint, { method: 'DELETE' })
+  delete: (endpoint) => request(endpoint, { method: 'DELETE' }),
+  fetchBlob
 };
