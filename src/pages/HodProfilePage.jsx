@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { HodLayout } from '../components/layout/HodLayout';
 import { useAuth } from '../context/AuthContext';
 import { Button } from '../components/common/Button';
+import { ChangePasswordSection } from '../components/common/ChangePasswordSection';
 import { Mail, Shield, Building, UserCheck, Award, LogOut } from 'lucide-react';
 
 export const HodProfilePage = () => {
@@ -153,6 +154,12 @@ export const HodProfilePage = () => {
             </div>
           </div>
         </section>
+
+        {/* Change Password Section */}
+        <ChangePasswordSection
+          subtitle="Update your HOD portal authentication password"
+          idPrefix="hod"
+        />
       </div>
     </HodLayout>
   );

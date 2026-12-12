@@ -22,6 +22,7 @@ import { Input } from '../components/common/Input';
 import { Badge } from '../components/common/Badge';
 import { Modal } from '../components/common/Modal';
 import { LegalModal } from '../components/common/LegalModal';
+import { ChangePasswordSection } from '../components/common/ChangePasswordSection';
 import { useAuth } from '../context/AuthContext';
 import { useBudget } from '../context/BudgetContext';
 import { api } from '../lib/api';
@@ -377,7 +378,7 @@ export const SettingsPage = () => {
         </div>
 
         {/* Existing Administrator Profile Section (Preserved) */}
-        <form onSubmit={handleSave} className="cbm-card">
+        <form onSubmit={handleSave} className="cbm-card" style={{ width: '100%' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16, paddingBottom: 12, borderBottom: '1px solid var(--border)' }}>
             <div style={{ width: 36, height: 36, borderRadius: 6, backgroundColor: 'var(--gold-subtle)', color: 'var(--gold-text)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, border: '1px solid var(--gold-border)' }}>
               <ShieldCheck size={18} />
@@ -438,9 +439,15 @@ export const SettingsPage = () => {
           </div>
         </form>
 
+        {/* Change Password Section */}
+        <ChangePasswordSection
+          subtitle="Update your administrator portal authentication password"
+          idPrefix="admin"
+        />
+
         {/* Google Drive Integration Section (Admin Only) */}
         {isAdmin && (
-          <section className="cbm-card" aria-labelledby="google-drive-integration-heading">
+          <section className="cbm-card" style={{ width: '100%' }} aria-labelledby="google-drive-integration-heading">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 16, paddingBottom: 12, borderBottom: '1px solid var(--border)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <div style={{ width: 36, height: 36, borderRadius: 6, backgroundColor: 'var(--gold-subtle)', color: 'var(--gold-text)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, border: '1px solid var(--gold-border)' }}>
@@ -729,8 +736,9 @@ export const SettingsPage = () => {
             </div>
           </section>
         )}
+      </div>
 
-        {/* Modal 1: Change Google Account Instructions (Mandatory Pre-OAuth Screen) */}
+      {/* Modal 1: Change Google Account Instructions (Mandatory Pre-OAuth Screen) */}
         <Modal
           isOpen={showChangeInstructionsModal}
           onClose={() => !oauthRedirecting && setShowChangeInstructionsModal(false)}
@@ -820,7 +828,7 @@ export const SettingsPage = () => {
               <div
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: pendingOAuth.previousGmailAddress ? '1fr 1fr' : '1fr',
+                  gridTemplateColumns: pendingOAuth.previousGmailAddress ? 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))' : '1fr',
                   gap: 12,
                   padding: 12,
                   borderRadius: 'var(--radius-sm)',
@@ -939,12 +947,11 @@ export const SettingsPage = () => {
           </div>
         </Modal>
 
-        <LegalModal
-          isOpen={legalModalOpen}
-          onClose={() => setLegalModalOpen(false)}
-          defaultTab={legalTab}
-        />
-      </div>
+      <LegalModal
+        isOpen={legalModalOpen}
+        onClose={() => setLegalModalOpen(false)}
+        defaultTab={legalTab}
+      />
     </DashboardLayout>
   );
 };

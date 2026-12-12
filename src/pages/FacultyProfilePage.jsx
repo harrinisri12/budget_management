@@ -1,51 +1,15 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { FacultyLayout } from '../components/layout/FacultyLayout';
 import { useAuth } from '../context/AuthContext';
-import { Mail, Shield, Building, UserCheck, AlertCircle, CheckCircle } from 'lucide-react';
-import { PasswordInput } from '../components/common/PasswordInput';
-import { Button } from '../components/common/Button';
+import { Mail, Shield, Building, UserCheck } from 'lucide-react';
+import { ChangePasswordSection } from '../components/common/ChangePasswordSection';
 
 export const FacultyProfilePage = () => {
-  const { user, updatePassword } = useAuth();
-
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [message, setMessage] = useState({ text: '', type: '' });
-  const [loading, setLoading] = useState(false);
-
-  const handlePasswordChange = async (e) => {
-    e.preventDefault();
-    setMessage({ text: '', type: '' });
-
-    if (!newPassword) {
-      setMessage({ text: 'Please enter a new password.', type: 'error' });
-      return;
-    }
-    if (newPassword.length < 6) {
-      setMessage({ text: 'Password must be at least 6 characters long.', type: 'error' });
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setMessage({ text: 'Passwords do not match.', type: 'error' });
-      return;
-    }
-
-    setLoading(true);
-    const result = await updatePassword(newPassword);
-    setLoading(false);
-
-    if (result.success) {
-      setMessage({ text: 'Your account password has been updated successfully.', type: 'success' });
-      setNewPassword('');
-      setConfirmPassword('');
-    } else {
-      setMessage({ text: result.message || 'Failed to update password.', type: 'error' });
-    }
-  };
+  const { user } = useAuth();
 
   return (
     <FacultyLayout pageTitle="Faculty Profile">
-      <div style={{ maxWidth: 840, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 20 }}>
+      <div style={{ maxWidth: 840, margin: '0 auto', width: '100%', display: 'flex', flexDirection: 'column', gap: 20 }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
             <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--primary)', letterSpacing: '0.05em' }}>
@@ -117,60 +81,10 @@ export const FacultyProfilePage = () => {
         </section>
 
         {/* SECTION 2: Change Password */}
-        <section className="cbm-section">
-          <div className="cbm-section-header">
-            <div>
-              <h2 className="cbm-section-title">Security & Account Password</h2>
-              <p className="cbm-section-subtitle">
-                Update your faculty portal authentication password
-              </p>
-            </div>
-          </div>
-
-          <form onSubmit={handlePasswordChange} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {message.text && (
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  padding: '10px 14px',
-                  borderRadius: 6,
-                  backgroundColor: message.type === 'error' ? 'var(--danger-bg)' : '#F0FDF4',
-                  border: message.type === 'error' ? '1px solid rgba(220, 38, 38, 0.2)' : '1px solid rgba(22, 163, 74, 0.2)',
-                  color: message.type === 'error' ? 'var(--danger-text)' : '#16A34A',
-                  fontSize: 12.5,
-                  fontWeight: 600
-                }}
-              >
-                {message.type === 'error' ? <AlertCircle size={15} /> : <CheckCircle size={15} />}
-                <span>{message.text}</span>
-              </div>
-            )}
-
-            <PasswordInput
-              label="New Password"
-              placeholder="Enter at least 6 characters"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              required
-            />
-
-            <PasswordInput
-              label="Confirm New Password"
-              placeholder="Re-enter new password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              required
-            />
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: 8 }}>
-              <Button variant="primary" type="submit" disabled={loading} style={{ height: 38, padding: '0 18px', fontSize: 13 }}>
-                {loading ? 'Updating Password...' : 'Update Password'}
-              </Button>
-            </div>
-          </form>
-        </section>
+        <ChangePasswordSection
+          subtitle="Update your faculty portal authentication password"
+          idPrefix="faculty"
+        />
       </div>
     </FacultyLayout>
   );

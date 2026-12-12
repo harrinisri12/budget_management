@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { supabase } from '../lib/supabase';
+import { supabase, supabaseVerify } from '../lib/supabase';
 import { AuthContext } from './AuthContext';
 
 // Helper to normalize legacy role names to exactly 3 supported application roles: 'hod', 'faculty', 'admin'
@@ -402,6 +402,81 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
+  // Change Password for authenticated users (requires verifying current password first)
+  const changePassword = async (currentPassword, newPassword) => {
+    if (!currentPassword) {
+      return { success: false, message: 'Please enter your current password.' };
+    }
+    if (!newPassword || newPassword.length < 6) {
+      return { success: false, message: 'Password must be at least 6 characters long.' };
+    }
+
+    try {
+      const { data: { session: activeSession } } = await supabase.auth.getSession();
+      const activeUser = activeSession?.user;
+      const activeEmail = (activeUser?.email || user?.email || '').trim().toLowerCase();
+
+      if (!activeUser?.id || !activeEmail) {
+        return { success: false, message: 'Your session has expired. Please sign in again.' };
+      }
+
+      // Verify the old password against Supabase Auth using an isolated client
+      // so the active session and auth state listeners are not disrupted.
+      const { data: verifyData, error: verifyError } = await supabaseVerify.auth.signInWithPassword({
+        email: activeEmail,
+        password: currentPassword
+      });
+
+      if (verifyError || !verifyData?.user) {
+        return {
+          success: false,
+          message:
+            verifyError?.message === 'Invalid login credentials'
+              ? 'Current password is incorrect.'
+              : verifyError?.message || 'Unable to verify current password.'
+        };
+      }
+
+      if (verifyData.user.id !== activeUser.id) {
+        await supabaseVerify.auth.signOut({ scope: 'local' }).catch(() => {});
+        return { success: false, message: 'Authenticated account mismatch. Please sign in again.' };
+      }
+
+      await supabaseVerify.auth.signOut({ scope: 'local' }).catch(() => {});
+
+      let { error: updateError } = await supabase.auth.updateUser({
+        password: newPassword
+      });
+
+      // Fallback if Supabase Secure Password Change requires a recent sign-in on the active session
+      if (updateError && /reauthenticat/i.test(updateError.message || '')) {
+        const { error: refreshLoginError } = await supabase.auth.signInWithPassword({
+          email: activeEmail,
+          password: currentPassword
+        });
+        if (refreshLoginError) {
+          return {
+            success: false,
+            message: refreshLoginError.message || 'Re-authentication failed.'
+          };
+        }
+        const retry = await supabase.auth.updateUser({ password: newPassword });
+        updateError = retry.error;
+      }
+
+      if (updateError) {
+        return { success: false, message: updateError.message || 'Failed to update password.' };
+      }
+
+      return {
+        success: true,
+        message: 'Your account password has been updated successfully.'
+      };
+    } catch (err) {
+      return { success: false, message: err.message || 'Failed to update password.' };
+    }
+  };
+
   // Refresh profile using getSession() (local storage read) instead of
   // getUser() (network call to /auth/v1/user) to avoid unnecessary 403s
   // when the token is expired and auto-refresh has not yet completed.
@@ -443,6 +518,7 @@ export const AuthProvider = ({ children }) => {
         getCurrentUser,
         resetPassword,
         updatePassword,
+        changePassword,
         refreshProfile
       }}
     >

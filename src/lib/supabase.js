@@ -11,3 +11,14 @@ export const supabase = createClient(supabaseUrl, supabasePublishableKey, {
     detectSessionInUrl: true
   }
 });
+
+// Isolated client used solely to verify current-password credentials
+// without altering the active browser session or auth state listeners.
+export const supabaseVerify = createClient(supabaseUrl, supabasePublishableKey, {
+  auth: {
+    persistSession: false,
+    autoRefreshToken: false,
+    detectSessionInUrl: false,
+    storageKey: 'cbm-auth-verify'
+  }
+});
