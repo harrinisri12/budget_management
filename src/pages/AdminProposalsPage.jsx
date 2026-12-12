@@ -4,11 +4,9 @@ import { Badge } from '../components/common/Badge';
 import { TableSkeleton } from '../components/common/Skeleton';
 import { useAuth } from '../context/AuthContext';
 import { useBudget } from '../context/BudgetContext';
-import { exportProposalsToExcel } from '../utils/excelExport';
 import {
   CheckCircle2,
   XCircle,
-  AlertCircle,
   Eye,
   Download,
   FileText,
@@ -17,8 +15,6 @@ import {
   Check,
   Receipt,
   AlertTriangle,
-  FileSpreadsheet,
-  Loader2,
   RefreshCw,
   Search
 } from 'lucide-react';
@@ -36,12 +32,9 @@ export const AdminProposalsPage = () => {
     reviewProposalCancellation,
     getProposalDocumentUrl,
     retryProposalDriveUpload,
-    facultyList,
-    showToast,
     loading
   } = useBudget();
 
-  const [isExporting, setIsExporting] = useState(false);
   const [filterStatus, setFilterStatus] = useState('All');
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
@@ -52,11 +45,6 @@ export const AdminProposalsPage = () => {
   const [docLoadingId, setDocLoadingId] = useState(null);
   const [previewDoc, setPreviewDoc] = useState(null);
   const [retryingDriveId, setRetryingDriveId] = useState(null);
-
-  // Active academic year label
-  const ayLabel = activeAcademicYear
-    ? (activeAcademicYear.name || activeAcademicYear.academicYear || `${activeAcademicYear.startYear} - ${activeAcademicYear.endYear}`)
-    : 'Active Academic Session';
 
   const closePreviewDoc = () => {
     if (previewDoc?.isObjectUrl && previewDoc?.url) {
@@ -327,28 +315,6 @@ export const AdminProposalsPage = () => {
       isThisProposalAccepted
     };
   }, [selectedProposal, categories, activeAcademicYear, proposals, transactions]);
-
-  const handleDownloadExcel = async () => {
-    if (isExporting) return;
-    setIsExporting(true);
-    try {
-      const recordsToExport = filteredProposals;
-      if (!recordsToExport || recordsToExport.length === 0) {
-        showToast?.('No proposals match the current filter criteria to export.', 'warning');
-        setIsExporting(false);
-        return;
-      }
-      const res = exportProposalsToExcel(recordsToExport, ayLabel, { facultyList });
-      if (res?.success) {
-        showToast?.(`Exported ${res.count} proposal records to ${res.filename}.`, 'success');
-      }
-    } catch (err) {
-      console.error('Error generating Excel export:', err);
-      showToast?.(err.message || 'Failed to generate Excel report.', 'error');
-    } finally {
-      setIsExporting(false);
-    }
-  };
 
   return (
     <DashboardLayout pageTitle="Proposals">

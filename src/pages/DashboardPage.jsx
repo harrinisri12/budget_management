@@ -20,7 +20,7 @@ const formatCurrency = (val) => {
 };
 
 export const DashboardPage = () => {
-  const { kpis, proposals, settlements, transactions, activeAcademicYear, categories } = useBudget();
+  const { kpis, proposals, transactions, activeAcademicYear, categories } = useBudget();
   const [categorySearch, setCategorySearch] = useState('');
   const [categoryHealthFilter, setCategoryHealthFilter] = useState('All');
 
@@ -68,24 +68,6 @@ export const DashboardPage = () => {
 
   const totalEffectiveSpent = Math.max(recordedCategorySpent, proposalDeductions + activeYearStandaloneSpent);
   const remainingBalance = totalBudget - totalEffectiveSpent;
-
-  // Settlement overview metrics (do not count Pending Admin Review as actual expenditure)
-  const activeYearSettlements = (settlements || []).filter(
-    (s) => !activeAcademicYear || !s.academicYearId || s.academicYearId === activeAcademicYear.id
-  );
-  const pendingSettlementReviews = activeYearSettlements.filter(
-    (s) => s.status === 'Pending Admin Review'
-  );
-  const acceptedSettlements = activeYearSettlements.filter(
-    (s) => s.status === 'Accepted'
-  );
-  const totalActualSettlementExpenditure = acceptedSettlements.reduce(
-    (sum, s) => sum + Number(s.actualAmount ?? 0),
-    0
-  );
-  const overBudgetSettlementsCount = acceptedSettlements.filter(
-    (s) => Number(s.actualAmount ?? 0) > Number(s.approvedAmount ?? 0)
-  ).length;
 
   // 4. PENDING PROPOSALS: Count and sum of proposals awaiting evaluation
   const pendingProposals = activeYearProposals.filter(

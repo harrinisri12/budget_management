@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Search, ArrowUpDown, Eye, FileDown } from 'lucide-react';
+import { Search, ArrowUpDown, Eye } from 'lucide-react';
 import { Badge } from '../common/Badge';
 import { TableSkeleton } from '../common/Skeleton';
 import { TransactionDetailModal } from './TransactionDetailModal';
@@ -108,55 +108,6 @@ export const TransactionTable = () => {
       setSortField(field);
       setSortOrder('desc');
     }
-  };
-
-  const exportCsv = () => {
-    const isTransactionMode = Boolean(transactions && transactions.length > 0);
-    const headers = isTransactionMode
-      ? ['Transaction ID', 'Date', 'Description', 'Department', 'Category', 'Subcategory', 'Amount (INR)', 'Status', 'Requested By', 'Vendor']
-      : ['Proposal ID', 'Date', 'Program Title', 'Department', 'Category', 'Subcategory', 'Proposed Amount (INR)', 'Status', 'Faculty Name', 'Faculty Email', 'Program Date', 'Admin Remarks'];
-
-    const rows = filteredItems.map(item => {
-      if (isTransactionMode) {
-        return [
-          `"${(item.id || '').toString().replace(/"/g, '""')}"`,
-          `"${item.date || ''}"`,
-          `"${(item.description || item.title || '').replace(/"/g, '""')}"`,
-          `"${(item.department || 'CSE').replace(/"/g, '""')}"`,
-          `"${(item.category || '').replace(/"/g, '""')}"`,
-          `"${(item.subCategory || '').replace(/"/g, '""')}"`,
-          Number(item.amount || 0),
-          `"${item.status || ''}"`,
-          `"${(item.requestedBy || '').replace(/"/g, '""')}"`,
-          `"${(item.vendor || '').replace(/"/g, '""')}"`
-        ];
-      }
-      return [
-        `"${(item.id || '').toString().replace(/"/g, '""')}"`,
-        `"${item.date || ''}"`,
-        `"${(item.title || item.description || '').replace(/"/g, '""')}"`,
-        `"${(item.department || 'CSE').replace(/"/g, '""')}"`,
-        `"${(item.category || '').replace(/"/g, '""')}"`,
-        `"${(item.subCategory || '').replace(/"/g, '""')}"`,
-        Number(item.amount || 0),
-        `"${item.status || ''}"`,
-        `"${(item.requestedBy || '').replace(/"/g, '""')}"`,
-        `"${(item.requestedEmail || '').replace(/"/g, '""')}"`,
-        `"${(item.programDate || '').replace(/"/g, '""')}"`,
-        `"${(item.adminRemarks || '').replace(/"/g, '""')}"`
-      ];
-    });
-
-    const csvContent = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute('download', `${isTransactionMode ? 'KEC_CSE_Transactions_Audit' : 'KEC_CSE_Proposals_Audit'}_${new Date().toISOString().split('T')[0]}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
   };
 
   return (
