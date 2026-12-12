@@ -16,446 +16,428 @@ if (!supabaseUrl || !supabaseSecretKey || supabaseUrl.includes('your-project')) 
   console.log('⚠️ Note: Valid SUPABASE_URL and SUPABASE_SECRET_KEY in server/.env are required to run database seeding.');
 }
 
-const supabaseAdmin = createClient(supabaseUrl || 'https://placeholder.supabase.co', supabaseSecretKey || 'placeholder', {
-  auth: {
-    autoRefreshToken: false,
-    persistSession: false
+const supabaseAdmin = createClient(
+  supabaseUrl || 'https://placeholder.supabase.co',
+  supabaseSecretKey || 'placeholder',
+  {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false
+    }
   }
-});
+);
+
+const ACADEMIC_YEAR_CONFIG = {
+  academic_year: '2026-2027',
+  financial_year: '2026-27',
+  status: 'ACTIVE',
+  is_active: true
+};
+
+const CATEGORY_SEEDS = [
+  {
+    name: 'CSEA Association',
+    description: 'Departmental student association activities, workshops, and guest lectures.',
+    subcategories: [
+      'Renaissance',
+      'Workshop',
+      'Guest Lecture',
+      'Validation',
+      'Inaugural',
+      'Partial Guest Lecture',
+      'Orientation',
+      'Crescita',
+      'Senior-Junior Interaction'
+    ]
+  },
+  {
+    name: 'CCC Coding Club',
+    description: 'Coding club training sessions, programming contests, and hackathons.',
+    subcategories: ['Coding Contest', 'Training', 'Hackathon']
+  },
+  {
+    name: 'Lab & Equipment',
+    description: 'Laboratory hardware, software licenses, and networking infrastructure.',
+    subcategories: ['Hardware Upgrade', 'Software Licenses', 'Networking Infrastructure']
+  },
+  {
+    name: 'Technical Workshop',
+    description: 'Technical and skill-development workshops.',
+    subcategories: ['Technical Workshop', 'Non-Technical Workshop']
+  },
+  {
+    name: 'Department Maintenance',
+    description: 'Routine laboratory maintenance and departmental consumables.',
+    subcategories: ['Lab Maintenance', 'Office Consumables']
+  },
+  {
+    name: 'Academic Research',
+    description: 'Research publications, patent filings, and academic initiatives.',
+    subcategories: ['Paper Publications', 'Patent Filings']
+  }
+];
+
+/**
+ * Reads and validates explicitly configured approved budget values from environment variables:
+ * - APPROVED_ANNUAL_BUDGET: positive number
+ * - APPROVED_CATEGORY_BUDGETS: JSON object mapping category names to non-negative numbers
+ */
+function loadApprovedBudgetConfig(categories) {
+  const rawAnnual = process.env.APPROVED_ANNUAL_BUDGET;
+  const rawCategoryMap = process.env.APPROVED_CATEGORY_BUDGETS;
+
+  if (!rawAnnual || !rawCategoryMap) {
+    console.warn(
+      '⚠️ Approved budget configuration (APPROVED_ANNUAL_BUDGET and APPROVED_CATEGORY_BUDGETS) is not set. Skipping budget creation.'
+    );
+    return null;
+  }
+
+  const annualBudget = Number(rawAnnual);
+  if (!Number.isFinite(annualBudget) || annualBudget <= 0) {
+    console.warn(
+      '⚠️ Invalid APPROVED_ANNUAL_BUDGET value in environment configuration. Skipping budget creation.'
+    );
+    return null;
+  }
+
+  let parsedCategories;
+  try {
+    parsedCategories = JSON.parse(rawCategoryMap);
+  } catch {
+    console.warn(
+      '⚠️ APPROVED_CATEGORY_BUDGETS is not valid JSON. Skipping budget creation.'
+    );
+    return null;
+  }
+
+  if (!parsedCategories || typeof parsedCategories !== 'object' || Array.isArray(parsedCategories)) {
+    console.warn(
+      '⚠️ APPROVED_CATEGORY_BUDGETS must be a JSON object mapping category names to numbers. Skipping budget creation.'
+    );
+    return null;
+  }
+
+  const allocations = {};
+  let totalAllocated = 0;
+
+  for (const cat of categories) {
+    if (!(cat.name in parsedCategories)) {
+      console.warn(
+        `⚠️ Missing approved allocation for category "${cat.name}" in APPROVED_CATEGORY_BUDGETS. Skipping budget creation.`
+      );
+      return null;
+    }
+
+    const amount = Number(parsedCategories[cat.name]);
+    if (!Number.isFinite(amount) || amount < 0) {
+      console.warn(
+        `⚠️ Invalid approved allocation for category "${cat.name}". Skipping budget creation.`
+      );
+      return null;
+    }
+
+    allocations[cat.name] = amount;
+    totalAllocated += amount;
+  }
+
+  if (totalAllocated !== annualBudget) {
+    console.warn(
+      `⚠️ Sum of approved category allocations (${totalAllocated}) does not match APPROVED_ANNUAL_BUDGET (${annualBudget}). Skipping budget creation.`
+    );
+    return null;
+  }
+
+  return {
+    annualBudget,
+    allocations
+  };
+}
+
+async function ensureAdminUser({ email, password, name }) {
+  const { data: usersPage, error: listError } = await supabaseAdmin.auth.admin.listUsers({
+    page: 1,
+    perPage: 1000
+  });
+  if (listError) throw listError;
+
+  const existingUser = usersPage?.users?.find(
+    (u) => (u.email || '').toLowerCase() === email.toLowerCase()
+  );
+
+  if (existingUser) {
+    return { user: existingUser, created: false };
+  }
+
+  if (!password) {
+    console.warn(
+      '⚠️ SEED_DEFAULT_PASSWORD is not configured in server/.env. Skipping creation of new admin auth user.'
+    );
+    return { user: null, created: false };
+  }
+
+  const { data: createdData, error: createError } = await supabaseAdmin.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true,
+    user_metadata: { name, role: 'admin' }
+  });
+  if (createError) throw createError;
+
+  return { user: createdData.user, created: true };
+}
+
+async function ensureAdminProfile({ id, name, email, departmentId }) {
+  const { data: existingProfile, error: selectError } = await supabaseAdmin
+    .from('profiles')
+    .select('id')
+    .eq('id', id)
+    .maybeSingle();
+  if (selectError) throw selectError;
+
+  if (existingProfile) {
+    return { created: false };
+  }
+
+  const { error: insertError } = await supabaseAdmin.from('profiles').insert({
+    id,
+    name,
+    email,
+    role: 'admin',
+    department_id: departmentId,
+    designation: 'Department Budget Administrator',
+    status: 'Active'
+  });
+  if (insertError) throw insertError;
+
+  return { created: true };
+}
 
 export async function seedDatabase() {
   console.log('🚀 Starting Kongu CSE Budget Management Database Seed...');
 
+  if (!supabaseUrl || !supabaseSecretKey || supabaseUrl.includes('your-project')) {
+    console.warn('⚠️ Skipping database seed: missing valid SUPABASE_URL or SUPABASE_SECRET_KEY.');
+    return;
+  }
+
   try {
-    // 1. Seed Department
-    console.log('🏢 Seeding Department...');
-    const { data: existingDept } = await supabaseAdmin
+    // 1. Seed Department (CSE)
+    console.log('🏢 Verifying Department (CSE)...');
+    const { data: existingDept, error: deptSelectError } = await supabaseAdmin
       .from('departments')
-      .select('*')
+      .select('id, code, name')
       .eq('code', 'CSE')
       .maybeSingle();
+    if (deptSelectError) throw deptSelectError;
 
     let deptId = existingDept?.id;
     if (!existingDept) {
-      const { data: newDept, error: deptError } = await supabaseAdmin
+      const { data: newDept, error: deptInsertError } = await supabaseAdmin
         .from('departments')
         .insert({
           name: 'Computer Science and Engineering (CSE)',
           code: 'CSE'
         })
-        .select()
+        .select('id')
         .single();
+      if (deptInsertError) throw deptInsertError;
 
-      if (deptError) throw deptError;
       deptId = newDept.id;
       console.log('✅ Department CSE created.');
     } else {
-      console.log('ℹ️ Department CSE already exists.');
+      console.log('ℹ️ Department CSE already exists (untouched).');
     }
 
-    // 2. Seed Admin User
-    console.log('👤 Seeding System Admin...');
+    // 2. Seed Default System Administrator Only (never overwrite existing credentials or profile)
+    console.log('👤 Verifying System Administrator...');
     const adminEmail = 'admin@kongu.edu';
-    const defaultPassword = 'kongu@123';
-
-    const { data: adminUsers } = await supabaseAdmin.auth.admin.listUsers();
-    let adminAuthUser = adminUsers?.users?.find(u => u.email === adminEmail);
-
-    if (!adminAuthUser) {
-      const { data: newAdminUser, error: adminAuthError } = await supabaseAdmin.auth.admin.createUser({
-        email: adminEmail,
-        password: defaultPassword,
-        email_confirm: true,
-        user_metadata: { name: 'System Admin', role: 'admin' }
-      });
-      if (adminAuthError) throw adminAuthError;
-      adminAuthUser = newAdminUser.user;
-      console.log('✅ Admin auth user created.');
-    } else {
-      await supabaseAdmin.auth.admin.updateUserById(adminAuthUser.id, {
-        password: defaultPassword,
-        email_confirm: true
-      });
-      console.log('✅ Admin password updated to default.');
-    }
-
-    // Upsert Admin Profile
-    await supabaseAdmin.from('profiles').upsert({
-      id: adminAuthUser.id,
-      name: 'System Admin',
+    const { user: adminAuthUser, created: adminAuthCreated } = await ensureAdminUser({
       email: adminEmail,
-      role: 'admin',
-      employee_id: 'ADM001',
-      designation: 'Chief Budget Administrator',
-      department_id: deptId,
-      phone: '+91 98421 00000',
-      status: 'Active'
+      password: process.env.SEED_DEFAULT_PASSWORD,
+      name: 'System Administrator'
     });
-    console.log('✅ Admin profile verified.');
 
-    // 3. Seed Faculty Users
-    console.log('👥 Seeding Faculty Members...');
-    const initialFacultyList = [
-      {
-        name: 'Dr. Arun Kumar',
-        email: 'arun@kongu.edu',
-        designation: 'Professor',
-        employee_id: 'FAC001',
-        phone: '+91 98421 12345',
-        status: 'Active'
-      },
-      {
-        name: 'Dr. Priya S',
-        email: 'priya@kongu.edu',
-        designation: 'Assistant Professor',
-        employee_id: 'FAC002',
-        phone: '+91 97890 23456',
-        status: 'Active'
-      },
-      {
-        name: 'Dr. Karthik R',
-        email: 'karthik@kongu.edu',
-        designation: 'Associate Professor',
-        employee_id: 'FAC003',
-        phone: '+91 94432 34567',
-        status: 'Active'
-      },
-      {
-        name: 'Dr. Meena Sundaram',
-        email: 'meena@kongu.edu',
-        designation: 'Professor',
-        employee_id: 'FAC004',
-        phone: '+91 99441 45678',
-        status: 'Active'
-      },
-      {
-        name: 'Prof. Rajesh V',
-        email: 'rajesh@kongu.edu',
-        designation: 'Associate Professor',
-        employee_id: 'FAC005',
-        phone: '+91 98650 56789',
-        status: 'Active'
-      },
-      {
-        name: 'Dr. Anitha P',
-        email: 'anitha@kongu.edu',
-        designation: 'HOD',
-        employee_id: 'FAC006',
-        phone: '+91 97512 67890',
-        status: 'Active'
-      }
-    ];
+    if (adminAuthUser) {
+      const { created: adminProfileCreated } = await ensureAdminProfile({
+        id: adminAuthUser.id,
+        name: 'System Administrator',
+        email: adminEmail,
+        departmentId: deptId
+      });
 
-    const facultyProfileMap = {};
-
-    for (const fac of initialFacultyList) {
-      let facUser = adminUsers?.users?.find(u => u.email === fac.email);
-      if (!facUser) {
-        const { data: newFacUser, error: facErr } = await supabaseAdmin.auth.admin.createUser({
-          email: fac.email,
-          password: defaultPassword,
-          email_confirm: true,
-          user_metadata: { name: fac.name, role: 'faculty' }
-        });
-        if (facErr) {
-          console.warn(`Could not create auth for ${fac.email}: ${facErr.message}`);
-        } else {
-          facUser = newFacUser.user;
-        }
-      } else {
-        await supabaseAdmin.auth.admin.updateUserById(facUser.id, {
-          password: defaultPassword,
-          email_confirm: true
-        });
-      }
-
-      if (facUser) {
-        const { data: profData } = await supabaseAdmin.from('profiles').upsert({
-          id: facUser.id,
-          name: fac.name,
-          email: fac.email,
-          role: 'faculty',
-          employee_id: fac.employee_id,
-          designation: fac.designation,
-          department_id: deptId,
-          phone: fac.phone,
-          status: fac.status
-        }).select().single();
-
-        facultyProfileMap[fac.email] = profData?.id || facUser.id;
-      }
+      console.log(
+        adminAuthCreated || adminProfileCreated
+          ? '✅ Default administrator account initialized.'
+          : 'ℹ️ Administrator account already exists (credentials and profile untouched).'
+      );
     }
-    console.log('✅ Faculty accounts verified.');
 
-    // 4. Seed Academic Years (Categories with Direct Budgets & Subcategories without separate budgets)
-    console.log('📅 Seeding Academic Years & Categories...');
-    const academicYearsSeeds = [
-      {
-        start_year: 2026,
-        end_year: 2027,
-        name: '2026 - 2027',
-        academic_year: '2026-2027',
-        status: 'ACTIVE',
-        is_active: true,
-        annual_budget: 2060000,
-        budget: 2060000,
-        categories: [
-          {
-            name: 'CSEA Association',
-            description: 'Primary departmental student association driving technical symposiums, workshops, and guest lectures.',
-            budget: 450000,
-            subcategories: [
-              { name: 'Renaissance' },
-              { name: 'Workshop' },
-              { name: 'Guest Lecture' },
-              { name: 'Validation' },
-              { name: 'Inaugural' },
-              { name: 'Partial Guest Lecture' },
-              { name: 'Orientation' },
-              { name: 'Crescita' },
-              { name: 'Senior-Junior Interaction' }
-            ]
-          },
-          {
-            name: 'CCC Coding Club',
-            description: 'Specialized CSE algorithmic coding hub fostering competitive programming, hackathons, and open-source sprints.',
-            budget: 350000,
-            subcategories: [
-              { name: 'Coding Contest' },
-              { name: 'Training' },
-              { name: 'Hackathon' }
-            ]
-          },
-          {
-            name: 'Lab & Equipment',
-            description: 'Hardware, software licenses, lab infrastructure upgrades, and networking equipment.',
-            budget: 520000,
-            subcategories: [
-              { name: 'Hardware Upgrade' },
-              { name: 'Software Licenses' },
-              { name: 'Networking Infrastructure' }
-            ]
-          },
-          {
-            name: 'Technical Workshop',
-            description: 'Hands-on technical workshops, tool training, and student skill enhancement.',
-            budget: 240000,
-            subcategories: [
-              { name: 'Technical Workshop' },
-              { name: 'Non-Technical Workshop' }
-            ]
-          },
-          {
-            name: 'Department Maintenance',
-            description: 'Departmental upkeep, consumables, printing quotas, stationery, and routine maintenance.',
-            budget: 160000,
-            subcategories: [
-              { name: 'Lab Maintenance' },
-              { name: 'Office Consumables' }
-            ]
-          },
-          {
-            name: 'Academic Research',
-            description: 'Faculty and student research projects, paper publications, patents, and seed funding.',
-            budget: 100000,
-            subcategories: [
-              { name: 'Paper Publications' },
-              { name: 'Patent Filings' }
-            ]
-          },
-          {
-            name: 'Technical Workshops',
-            description: 'Advanced technical certifications and faculty development programs.',
-            budget: 240000,
-            subcategories: []
-          }
-        ]
-      },
-      {
-        start_year: 2027,
-        end_year: 2028,
-        name: '2027 - 2028',
-        academic_year: '2027-2028',
-        status: 'DRAFT',
-        is_active: false,
-        annual_budget: 600000,
-        budget: 600000,
-        categories: [
-          {
-            name: 'Guest Lecture',
-            description: 'Expert talks for 2027-28',
-            budget: 100000,
-            subcategories: [
-              { name: 'External Guest Lecture' },
-              { name: 'Industry Guest Lecture' }
-            ]
-          },
-          {
-            name: 'Workshop & Hands-on Lab',
-            description: 'Hands-on practical sessions',
-            budget: 200000,
-            subcategories: []
-          },
-          {
-            name: 'Symposium & Competitions',
-            description: 'National Level Technical Symposium',
-            budget: 300000,
-            subcategories: []
-          }
-        ]
-      }
-    ];
+    // 3. Load and Validate Approved Budget Configuration (no hardcoded budget amounts)
+    const approvedBudget = loadApprovedBudgetConfig(CATEGORY_SEEDS);
 
-    for (const aySeed of academicYearsSeeds) {
-      try {
-        const { data: existingAy } = await supabaseAdmin
-          .from('academic_years')
-          .select('*')
-          .or(`academic_year.eq.${aySeed.academic_year},name.eq.${aySeed.name}`)
-          .maybeSingle();
-
-        let ayId = existingAy?.id;
-
-        if (!existingAy) {
-          const { data: newAy } = await supabaseAdmin
-            .from('academic_years')
-            .insert({
-              academic_year: aySeed.academic_year,
-              status: aySeed.status,
-              is_active: aySeed.is_active,
-              budget: aySeed.budget
-            })
-            .select()
-            .single();
-          ayId = newAy?.id;
-        } else {
-          await supabaseAdmin
-            .from('academic_years')
-            .update({
-              academic_year: aySeed.academic_year,
-              status: aySeed.status,
-              is_active: aySeed.is_active,
-              budget: aySeed.budget
-            })
-            .eq('id', existingAy.id);
-        }
-
-        // Seed categories, category budgets, subcategories
-        if (ayId) {
-          try {
-            for (const catSeed of aySeed.categories) {
-              const { data: catData } = await supabaseAdmin
-                .from('categories')
-                .upsert({
-                  academic_year_id: ayId,
-                  name: catSeed.name,
-                  description: catSeed.description
-                }, { onConflict: 'academic_year_id,name' })
-                .select()
-                .single();
-
-              if (catData) {
-                const catId = catData.id;
-
-                // Category budget
-                await supabaseAdmin
-                  .from('category_budgets')
-                  .upsert({
-                    category_id: catId,
-                    amount: catSeed.budget
-                  }, { onConflict: 'category_id' });
-
-                // Subcategories (classification only, NO budget)
-                if (catSeed.subcategories) {
-                  for (const subSeed of catSeed.subcategories) {
-                    await supabaseAdmin
-                      .from('subcategories')
-                      .upsert({
-                        category_id: catId,
-                        name: subSeed.name
-                      }, { onConflict: 'category_id,name' });
-                  }
-                }
-              }
-            }
-          } catch (tblErr) {
-            console.warn(`Note on enhanced tables seeding: ${tblErr.message}`);
-          }
-        }
-      } catch (err) {
-        console.warn(`Could not seed academic year ${aySeed.name}: ${err.message}`);
-      }
-    }
-    console.log('✅ Academic Years & Categories verified.');
-
-    // 5. Seed Legacy Budget & Categories (FY 2026-27)
-    console.log('💰 Seeding Department General Budget...');
-    let { data: existingBudget } = await supabaseAdmin
-      .from('budgets')
-      .select('*')
-      .eq('department_id', deptId)
-      .eq('financial_year', '2026-27')
+    // 4. Seed Academic Year (2026-2027)
+    console.log('📅 Verifying Academic Year...');
+    const { data: existingAy, error: aySelectError } = await supabaseAdmin
+      .from('academic_years')
+      .select('id')
+      .eq('academic_year', ACADEMIC_YEAR_CONFIG.academic_year)
       .maybeSingle();
+    if (aySelectError) throw aySelectError;
 
-    let budgetId = existingBudget?.id;
-    if (!existingBudget) {
-      const { data: newBudget, error: bErr } = await supabaseAdmin
-        .from('budgets')
-        .insert({
-          department_id: deptId,
-          financial_year: '2026-27',
-          total_budget: 2450000
-        })
-        .select()
+    let ayId = existingAy?.id;
+    if (!existingAy) {
+      const ayPayload = {
+        academic_year: ACADEMIC_YEAR_CONFIG.academic_year,
+        status: ACADEMIC_YEAR_CONFIG.status,
+        is_active: ACADEMIC_YEAR_CONFIG.is_active
+      };
+      if (approvedBudget) {
+        ayPayload.budget = approvedBudget.annualBudget;
+      }
+
+      const { data: newAy, error: ayInsertError } = await supabaseAdmin
+        .from('academic_years')
+        .insert(ayPayload)
+        .select('id')
         .single();
-      if (bErr) throw bErr;
-      budgetId = newBudget.id;
-      console.log('✅ Budget for FY 2026-27 created: ₹24,50,000');
+      if (ayInsertError) throw ayInsertError;
+
+      ayId = newAy.id;
+      console.log(`✅ Academic year ${ACADEMIC_YEAR_CONFIG.academic_year} created.`);
+    } else {
+      console.log(`ℹ️ Academic year ${ACADEMIC_YEAR_CONFIG.academic_year} already exists (untouched).`);
     }
 
-    const categorySeeds = [
-      { name: 'CSEA Association', allocated_amount: 450000, spent_amount: 320000 },
-      { name: 'CCC Coding Club', allocated_amount: 350000, spent_amount: 240000 },
-      { name: 'Lab & Equipment', allocated_amount: 520000, spent_amount: 390000 },
-      { name: 'Technical Workshop', allocated_amount: 240000, spent_amount: 165000 },
-      { name: 'Department Maintenance', allocated_amount: 160000, spent_amount: 95000 },
-      { name: 'Academic Research', allocated_amount: 100000, spent_amount: 35000 }
-    ];
-
-    const categoryMap = {};
-    for (const cat of categorySeeds) {
-      const { data: existingCat } = await supabaseAdmin
-        .from('budget_categories')
-        .select('*')
-        .eq('budget_id', budgetId)
-        .eq('name', cat.name)
+    // 5. Seed General Categories and Subcategories (never overwrite existing records)
+    console.log('📂 Verifying Categories & Subcategories...');
+    for (const catSeed of CATEGORY_SEEDS) {
+      const { data: existingCat, error: catSelectError } = await supabaseAdmin
+        .from('categories')
+        .select('id')
+        .eq('academic_year_id', ayId)
+        .eq('name', catSeed.name)
         .maybeSingle();
+      if (catSelectError) throw catSelectError;
 
+      let catId = existingCat?.id;
       if (!existingCat) {
-        const { data: newCat } = await supabaseAdmin
-          .from('budget_categories')
+        const { data: newCat, error: catInsertError } = await supabaseAdmin
+          .from('categories')
           .insert({
-            budget_id: budgetId,
-            name: cat.name,
-            allocated_amount: cat.allocated_amount,
-            spent_amount: cat.spent_amount
+            academic_year_id: ayId,
+            name: catSeed.name,
+            description: catSeed.description
           })
-          .select()
+          .select('id')
           .single();
-        categoryMap[cat.name] = newCat?.id;
-      } else {
-        categoryMap[cat.name] = existingCat.id;
+        if (catInsertError) throw catInsertError;
+        catId = newCat.id;
+      }
+
+      if (approvedBudget) {
+        const { data: existingCatBudget, error: cbSelectError } = await supabaseAdmin
+          .from('category_budgets')
+          .select('id')
+          .eq('category_id', catId)
+          .maybeSingle();
+        if (cbSelectError) throw cbSelectError;
+
+        if (!existingCatBudget) {
+          const { error: cbInsertError } = await supabaseAdmin
+            .from('category_budgets')
+            .insert({
+              category_id: catId,
+              amount: approvedBudget.allocations[catSeed.name]
+            });
+          if (cbInsertError) throw cbInsertError;
+        }
+      }
+
+      for (const subName of catSeed.subcategories) {
+        const { data: existingSub, error: subSelectError } = await supabaseAdmin
+          .from('subcategories')
+          .select('id')
+          .eq('category_id', catId)
+          .eq('name', subName)
+          .maybeSingle();
+        if (subSelectError) throw subSelectError;
+
+        if (!existingSub) {
+          const { error: subInsertError } = await supabaseAdmin
+            .from('subcategories')
+            .insert({
+              category_id: catId,
+              name: subName
+            });
+          if (subInsertError) throw subInsertError;
+        }
       }
     }
-    console.log('✅ Legacy budget categories verified.');
+    console.log('✅ Categories and subcategories verified.');
+
+    // 6. Seed Approved Department Budget & Categories (FY 2026-27) Only If Approved Config Exists
+    if (approvedBudget) {
+      console.log('💰 Verifying Approved Department Budget...');
+      const { data: existingBudget, error: budgetSelectError } = await supabaseAdmin
+        .from('budgets')
+        .select('id')
+        .eq('department_id', deptId)
+        .eq('financial_year', ACADEMIC_YEAR_CONFIG.financial_year)
+        .maybeSingle();
+      if (budgetSelectError) throw budgetSelectError;
+
+      let budgetId = existingBudget?.id;
+      if (!existingBudget) {
+        const { data: newBudget, error: budgetInsertError } = await supabaseAdmin
+          .from('budgets')
+          .insert({
+            department_id: deptId,
+            financial_year: ACADEMIC_YEAR_CONFIG.financial_year,
+            total_budget: approvedBudget.annualBudget
+          })
+          .select('id')
+          .single();
+        if (budgetInsertError) throw budgetInsertError;
+
+        budgetId = newBudget.id;
+        console.log(`✅ Approved budget for FY ${ACADEMIC_YEAR_CONFIG.financial_year} created.`);
+      } else {
+        console.log(`ℹ️ Budget for FY ${ACADEMIC_YEAR_CONFIG.financial_year} already exists (untouched).`);
+      }
+
+      for (const cat of CATEGORY_SEEDS) {
+        const { data: existingLegacyCat, error: legacyCatSelectError } = await supabaseAdmin
+          .from('budget_categories')
+          .select('id')
+          .eq('budget_id', budgetId)
+          .eq('name', cat.name)
+          .maybeSingle();
+        if (legacyCatSelectError) throw legacyCatSelectError;
+
+        if (!existingLegacyCat) {
+          const { error: legacyCatInsertError } = await supabaseAdmin
+            .from('budget_categories')
+            .insert({
+              budget_id: budgetId,
+              name: cat.name,
+              allocated_amount: approvedBudget.allocations[cat.name],
+              spent_amount: 0
+            });
+          if (legacyCatInsertError) throw legacyCatInsertError;
+        }
+      }
+      console.log('✅ Approved department budget categories verified (initial spent_amount: 0).');
+    }
 
     console.log('🎉 Database Seeding Completed Successfully!');
   } catch (err) {
     console.error('❌ Seeding failed:', err);
+    process.exitCode = 1;
   }
 }
 
-// If run directly via node seed.js
+// If run directly via node server/db/seed.js
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   seedDatabase();
 }
