@@ -269,7 +269,7 @@ export const DashboardPage = () => {
                 </h2>
               </div>
               <p className="cbm-section-subtitle">
-                Category budget allocations, reserved amounts for accepted proposals, finalized settlements, and remaining budgets.
+                Category budget allocations, finalized settlements, and remaining budgets.
               </p>
             </div>
           </div>
@@ -304,18 +304,17 @@ export const DashboardPage = () => {
             <table className="cbm-table">
               <thead>
                 <tr>
-                  <th>Category Name</th>
-                  <th style={{ textAlign: 'right' }}>Total Category Budget</th>
-                  <th style={{ textAlign: 'right' }}>Reserved Amount</th>
-                  <th style={{ textAlign: 'right' }}>Actual Expenditure</th>
-                  <th style={{ textAlign: 'right' }}>Remaining Budget</th>
-                  <th style={{ textAlign: 'center' }}>Utilization</th>
+                  <th style={{ width: '28%' }}>Category Name</th>
+                  <th style={{ width: '20%', textAlign: 'right' }}>Total Category Budget</th>
+                  <th style={{ width: '20%', textAlign: 'right' }}>Actual Expenditure</th>
+                  <th style={{ width: '20%', textAlign: 'right' }}>Remaining Budget</th>
+                  <th style={{ width: '12%', textAlign: 'center' }}>Utilization</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredCategorySummaries.length === 0 ? (
                   <tr>
-                    <td colSpan={6} style={{ textAlign: 'center', padding: '16px', color: 'var(--text-muted)' }}>
+                    <td colSpan={5} style={{ textAlign: 'center', padding: '16px', color: 'var(--text-muted)' }}>
                       {categorySummaries.length === 0
                         ? 'No categories configured for the active academic session.'
                         : 'No categories match your current filter.'}
@@ -329,14 +328,6 @@ export const DashboardPage = () => {
                       </td>
                       <td style={{ textAlign: 'right', fontWeight: 600, color: 'var(--text-heading)' }}>
                         ₹{cat.totalBudget.toLocaleString('en-IN')}
-                      </td>
-                      <td style={{ textAlign: 'right', fontWeight: 600, color: 'var(--gold-text)' }}>
-                        ₹{cat.reservedAmount.toLocaleString('en-IN')}
-                        {cat.reservedCount > 0 && (
-                          <div style={{ fontSize: 10.5, color: 'var(--text-muted)', fontWeight: 400 }}>
-                            {cat.reservedCount} accepted proposal{cat.reservedCount > 1 ? 's' : ''} awaiting settlement
-                          </div>
-                        )}
                       </td>
                       <td style={{ textAlign: 'right', fontWeight: 600, color: '#0369A1' }}>
                         ₹{cat.actualExpenditure.toLocaleString('en-IN')}

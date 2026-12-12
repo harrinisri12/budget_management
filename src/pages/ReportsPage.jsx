@@ -1,6 +1,6 @@
 import React, { useState, useCallback } from 'react';
 import { DashboardLayout } from '../components/layout/DashboardLayout';
-import { Eye, Download, AlertTriangle, FileText, Loader2 } from 'lucide-react';
+import { Eye, Download, AlertTriangle, Loader2 } from 'lucide-react';
 import { Button } from '../components/common/Button';
 import { useAuth } from '../context/AuthContext';
 import { useBudget } from '../context/BudgetContext';
@@ -168,50 +168,30 @@ export const ReportsPage = () => {
           </div>
         )}
 
-        <section className="kec-report-preview-area" aria-label="Report Preview">
-          {loadingPreview ? (
-            <div
-              className="cbm-card"
-              style={{
-                minHeight: 260,
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 10,
-                color: 'var(--text-muted)',
-                fontSize: 13
-              }}
-            >
-              <Loader2 size={24} className="animate-spin" style={{ color: 'var(--gold)' }} />
-              <span>Fetching database records and preparing report preview...</span>
-            </div>
-          ) : reportData ? (
+        {loadingPreview && (
+          <div
+            className="cbm-card no-print"
+            style={{
+              minHeight: 260,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 10,
+              color: 'var(--text-muted)',
+              fontSize: 13
+            }}
+          >
+            <Loader2 size={24} className="animate-spin" style={{ color: 'var(--gold)' }} />
+            <span>Fetching database records and preparing report preview...</span>
+          </div>
+        )}
+
+        {!loadingPreview && reportData && (
+          <section className="kec-report-preview-area" aria-label="Report Preview">
             <AssociationExpensesReport reportData={reportData} />
-          ) : (
-            <div
-              className="cbm-card"
-              style={{
-                minHeight: 260,
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 10,
-                textAlign: 'center',
-                color: 'var(--text-muted)'
-              }}
-            >
-              <FileText size={28} style={{ color: 'var(--slate-400)' }} />
-              <p style={{ margin: 0, fontSize: 13.5, fontWeight: 600, color: 'var(--text-heading)' }}>
-                Report Preview Ready
-              </p>
-              <p style={{ margin: 0, fontSize: 12.5, maxWidth: 460 }}>
-                Click <strong>Preview Report</strong> to load the consolidated Association Expenses and Sustainable Development Goals report from the database.
-              </p>
-            </div>
-          )}
-        </section>
+          </section>
+        )}
       </div>
     </DashboardLayout>
   );

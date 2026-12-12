@@ -365,38 +365,6 @@ export const AdminProposalsPage = () => {
                 : 'Review department funding proposals submitted by faculty members.'}
             </p>
           </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            {isAdmin && (
-              <button
-                onClick={handleDownloadExcel}
-                disabled={isExporting}
-                className="cbm-btn cbm-btn-primary"
-                style={{
-                  height: 38,
-                  padding: '0 16px',
-                  fontSize: 13,
-                  fontWeight: 600,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  cursor: isExporting ? 'not-allowed' : 'pointer',
-                  opacity: isExporting ? 0.7 : 1
-                }}
-                title="Download complete proposals and settlements report in Excel format"
-              >
-                {isExporting ? <Loader2 size={15} className="animate-spin" /> : <FileSpreadsheet size={15} />}
-                <span>{isExporting ? 'Exporting...' : 'Download Excel'}</span>
-              </button>
-            )}
-
-            {!isAdmin && (
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--slate-100)', border: '1px solid var(--border)', fontSize: 12, color: 'var(--slate-700)', fontWeight: 600 }}>
-                <AlertCircle size={14} />
-                <span>Read-only evaluation mode</span>
-              </div>
-            )}
-          </div>
         </div>
 
         {/* ---------------------------------------------------------------------- */}
@@ -508,6 +476,8 @@ export const AdminProposalsPage = () => {
                     const normStatus = (prop.status || '').toLowerCase();
                     const isAwaitingApproval = normStatus === 'pending' || normStatus === 'under review';
                     const isRejected = normStatus === 'rejected';
+                    const isCancelled = normStatus === 'cancelled' || normStatus === 'canceled';
+                    const hideSettlementInfo = isRejected || isCancelled;
 
                     const workflowStatus = prop.settlementWorkflowStatus;
                     const normSettlement = String(prop.settlementStatus || prop.settlement_status || '').toLowerCase();
@@ -543,7 +513,7 @@ export const AdminProposalsPage = () => {
                           <div style={{ fontWeight: 700, color: 'var(--text-heading)' }}>
                             ₹{Number(prop.amount).toLocaleString('en-IN')}
                           </div>
-                          {isSettled && displaySettlementAmt != null ? (
+                          {!hideSettlementInfo && isSettled && displaySettlementAmt != null ? (
                             <div style={{ marginTop: 2 }}>
                               <span style={{ fontSize: 11.5, fontWeight: 700, color: '#0369A1' }}>
                                 Settled: ₹{Number(displaySettlementAmt).toLocaleString('en-IN')}
@@ -556,7 +526,7 @@ export const AdminProposalsPage = () => {
                                 </div>
                               )}
                             </div>
-                          ) : isPendingSettlement && displaySettlementAmt != null ? (
+                          ) : !hideSettlementInfo && isPendingSettlement && displaySettlementAmt != null ? (
                             <div style={{ marginTop: 2 }}>
                               <span style={{ fontSize: 11.5, fontWeight: 700, color: '#92400E' }}>
                                 Claim: ₹{Number(displaySettlementAmt).toLocaleString('en-IN')}
@@ -575,18 +545,20 @@ export const AdminProposalsPage = () => {
                                 <Clock size={10} /> 24h retention
                               </span>
                             )}
-                            {isSettled ? (
-                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 10.5, fontWeight: 700, color: '#0369A1', backgroundColor: '#E0F2FE', padding: '2px 6px', borderRadius: 3, width: 'fit-content' }}>
-                                <Check size={10} /> Accepted
-                              </span>
-                            ) : isPendingSettlement ? (
-                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 10.5, fontWeight: 700, color: '#92400E', backgroundColor: '#FEF3C7', padding: '2px 6px', borderRadius: 3, width: 'fit-content' }}>
-                                <Receipt size={10} /> Pending Admin Review
-                              </span>
-                            ) : (
-                              <span style={{ fontSize: 10.5, color: 'var(--text-muted)', fontWeight: 500 }}>
-                                Unsettled
-                              </span>
+                            {!hideSettlementInfo && (
+                              isSettled ? (
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 10.5, fontWeight: 700, color: '#0369A1', backgroundColor: '#E0F2FE', padding: '2px 6px', borderRadius: 3, width: 'fit-content' }}>
+                                  <Check size={10} /> Accepted
+                                </span>
+                              ) : isPendingSettlement ? (
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 10.5, fontWeight: 700, color: '#92400E', backgroundColor: '#FEF3C7', padding: '2px 6px', borderRadius: 3, width: 'fit-content' }}>
+                                  <Receipt size={10} /> Pending Admin Review
+                                </span>
+                              ) : (
+                                <span style={{ fontSize: 10.5, color: 'var(--text-muted)', fontWeight: 500 }}>
+                                  Unsettled
+                                </span>
+                              )
                             )}
                           </div>
                         </td>

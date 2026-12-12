@@ -363,7 +363,7 @@ export const SettingsPage = () => {
 
   return (
     <DashboardLayout pageTitle="System Settings">
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 20, maxWidth: 840 }}>
+      <div style={{ maxWidth: 840, margin: '0 auto', width: '100%', display: 'flex', flexDirection: 'column', gap: 20 }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
             <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--primary)', letterSpacing: '0.05em' }}>

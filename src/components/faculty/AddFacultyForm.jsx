@@ -12,13 +12,13 @@ const FORM_DEPARTMENTS = ['Computer Science and Engineering (CSE)'];
 export const APPLICATION_ROLES = [
   { value: 'faculty', label: 'Faculty' },
   { value: 'hod', label: 'HOD' },
-  { value: 'admin', label: 'Admin (Budget Coordinator)' }
+  { value: 'admin', label: 'Budget Coordinator' }
 ];
 
 const DESIGNATIONS_BY_ROLE = {
   faculty: ['Assistant Professor', 'Associate Professor'],
   hod: ['HOD'],
-  admin: ['Budget Coordinator']
+  admin: ['Assistant Professor', 'Associate Professor']
 };
 
 export const AddFacultyForm = ({ initialRole = 'faculty', lockRole = false, onCancel, onSuccess }) => {
@@ -284,25 +284,6 @@ export const AddFacultyForm = ({ initialRole = 'faculty', lockRole = false, onCa
           value={formData.phone}
           onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
         />
-
-        {/* Default Password */}
-        <PasswordInput
-          label="Password"
-          required
-          value={formData.password}
-          onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-          helperText="Default initial password: kongu@123"
-        />
-
-        {/* Confirm Password */}
-        <PasswordInput
-          label="Confirm Password"
-          required
-          value={formData.confirmPassword}
-          onChange={(e) => setFormData({ ...formData, confirmPassword: e.target.value })}
-          error={errors.confirmPassword}
-        />
-
         {/* Status */}
         <div className="cbm-input-group">
           <label className="cbm-label">Status</label>
@@ -315,6 +296,23 @@ export const AddFacultyForm = ({ initialRole = 'faculty', lockRole = false, onCa
             <option value="Inactive">Inactive</option>
           </select>
         </div>
+
+        {/* Default Password */}
+        <PasswordInput
+          label="Password"
+          required
+          value={formData.password}
+          onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+        />
+
+        {/* Confirm Password */}
+        <PasswordInput
+          label="Confirm Password"
+          required
+          value={formData.confirmPassword}
+          onChange={(e) => setFormData({ ...formData, confirmPassword: e.target.value })}
+          error={errors.confirmPassword}
+        />
       </div>
 
       {/* Buttons Action Bar */}

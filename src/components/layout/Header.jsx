@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Bell, Search, Menu, ChevronDown, LogOut, Settings as SettingsIcon, ShieldCheck } from 'lucide-react';
+import { Bell, Search, Menu, ChevronDown, LogOut, Settings as SettingsIcon, ShieldCheck, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useBudget } from '../../context/BudgetContext';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { LegalModal } from '../common/LegalModal';
 
 export const Header = ({ pageTitle = 'Dashboard', onMenuToggle }) => {
@@ -14,7 +14,23 @@ export const Header = ({ pageTitle = 'Dashboard', onMenuToggle }) => {
     markAllNotificationsRead
   } = useBudget();
   const navigate = useNavigate();
-  const [showNotifications, setShowNotifications] = useState(false);
+  const location = useLocation();
+  const currentRouteKey = `${location.pathname}${location.search}`;
+  const [notificationOpenRoute, setNotificationOpenRoute] = useState(null);
+  const showNotifications = notificationOpenRoute === currentRouteKey;
+  const setShowNotifications = (open) => {
+    setNotificationOpenRoute(open ? currentRouteKey : null);
+  };
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [clearedNotificationIds, setClearedNotificationIds] = useState(() => {
+    try {
+      const storageKey = `cbm_cleared_notifications_${user?.id || user?.email || 'default'}`;
+      const saved = sessionStorage.getItem(storageKey);
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
   const [showUserDropdown, setShowUserDropdown] = useState(false);
   const [showLegalModal, setShowLegalModal] = useState(false);
   const dropdownRef = useRef(null);
@@ -32,7 +48,8 @@ export const Header = ({ pageTitle = 'Dashboard', onMenuToggle }) => {
         setShowUserDropdown(false);
       }
       if (notificationRef.current && !notificationRef.current.contains(event.target)) {
-        setShowNotifications(false);
+        setNotificationOpenRoute(null);
+        setConfirmClearAll(false);
       }
     };
 
@@ -93,8 +110,26 @@ export const Header = ({ pageTitle = 'Dashboard', onMenuToggle }) => {
     proposalId: n.proposalId
   }));
 
-  const notifications = [...formattedDbNotifications, ...proposalNotifications].slice(0, 10);
-  const unreadCount = formattedDbNotifications.filter((n) => !n.isRead).length;
+  const clearedSet = new Set(clearedNotificationIds);
+  const allNotifications = [...formattedDbNotifications, ...proposalNotifications].slice(0, 10);
+  const notifications = allNotifications.filter((n) => !clearedSet.has(n.id));
+  const unreadCount = notifications.filter((n) => n.isDbNotification && !n.isRead).length;
+
+  const handleClearAllNotifications = () => {
+    const idsToClear = allNotifications.map((n) => n.id);
+    const updated = Array.from(new Set([...clearedNotificationIds, ...idsToClear]));
+    setClearedNotificationIds(updated);
+    try {
+      const storageKey = `cbm_cleared_notifications_${user?.id || user?.email || 'default'}`;
+      sessionStorage.setItem(storageKey, JSON.stringify(updated));
+    } catch {
+      // Ignore storage quota/availability errors
+    }
+    if (unreadCount > 0 && markAllNotificationsRead) {
+      markAllNotificationsRead();
+    }
+    setConfirmClearAll(false);
+  };
 
   const userInitial = user?.name ? user.name.charAt(0).toUpperCase() : (isFaculty ? 'F' : 'A');
   const userName = user?.name || (isFaculty ? 'Faculty Member' : 'Admin User');
@@ -204,19 +239,19 @@ export const Header = ({ pageTitle = 'Dashboard', onMenuToggle }) => {
                 style={{
                   position: 'absolute',
                   right: 0,
-                  top: 40,
-                  width: 'min(320px, calc(100vw - 32px))',
+                  top: 42,
+                  width: 'min(380px, calc(100vw - 24px))',
                   backgroundColor: 'var(--bg-surface)',
                   borderRadius: 'var(--radius-md)',
                   border: '1px solid var(--border)',
                   boxShadow: 'var(--shadow-dropdown)',
-                  padding: 14,
+                  padding: 16,
                   zIndex: 100
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, paddingBottom: 8, borderBottom: '1px solid var(--border)' }}>
-                  <h4 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-heading)' }}>Department Notifications</h4>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 12, paddingBottom: 10, borderBottom: '1px solid var(--border)' }}>
+                  <h4 style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-heading)', margin: 0 }}>Department Notifications</h4>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
                     {unreadCount > 0 && (
                       <button
                         type="button"
@@ -227,23 +262,117 @@ export const Header = ({ pageTitle = 'Dashboard', onMenuToggle }) => {
                           color: 'var(--primary)',
                           background: 'transparent',
                           border: 'none',
-                          cursor: 'pointer'
+                          cursor: 'pointer',
+                          padding: 0
                         }}
                       >
                         Mark all read
                       </button>
                     )}
+                    {notifications.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClearAll(true)}
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 600,
+                          color: 'var(--danger-text)',
+                          background: 'transparent',
+                          border: 'none',
+                          cursor: 'pointer',
+                          padding: 0
+                        }}
+                      >
+                        Clear All
+                      </button>
+                    )}
                     <span style={{ fontSize: 11, color: 'var(--primary)', fontWeight: 600, backgroundColor: 'var(--primary-subtle)', padding: '2px 6px', borderRadius: 4 }}>
                       {unreadCount > 0 ? `${unreadCount} Unread` : `${notifications.length} ${notifications.length === 1 ? 'Update' : 'Updates'}`}
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowNotifications(false);
+                        setConfirmClearAll(false);
+                      }}
+                      aria-label="Close notifications"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        width: 24,
+                        height: 24,
+                        borderRadius: 'var(--radius-sm)',
+                        background: 'transparent',
+                        border: '1px solid transparent',
+                        color: 'var(--text-muted)',
+                        cursor: 'pointer',
+                        padding: 0
+                      }}
+                    >
+                      <X size={14} />
+                    </button>
                   </div>
                 </div>
+                {confirmClearAll && notifications.length > 0 && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      padding: '8px 10px',
+                      marginBottom: 10,
+                      borderRadius: 'var(--radius-sm)',
+                      backgroundColor: 'var(--danger-bg)',
+                      border: '1px solid var(--danger-border)',
+                      fontSize: 11.5,
+                      color: 'var(--danger-text)'
+                    }}
+                  >
+                    <span style={{ fontWeight: 600 }}>Clear all notifications?</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClearAll(false)}
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 600,
+                          padding: '3px 8px',
+                          borderRadius: 'var(--radius-sm)',
+                          backgroundColor: 'var(--bg-surface)',
+                          border: '1px solid var(--border)',
+                          color: 'var(--text-heading)',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleClearAllNotifications}
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 600,
+                          padding: '3px 8px',
+                          borderRadius: 'var(--radius-sm)',
+                          backgroundColor: 'var(--danger-text)',
+                          border: '1px solid var(--danger-text)',
+                          color: '#FFFFFF',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        Confirm
+                      </button>
+                    </div>
+                  </div>
+                )}
                 {notifications.length === 0 ? (
-                  <div style={{ textAlign: 'center', padding: '16px 8px', color: 'var(--text-muted)', fontSize: 12.5 }}>
+                  <div style={{ textAlign: 'center', padding: '20px 8px', color: 'var(--text-muted)', fontSize: 12.5 }}>
                     No new proposal or department notifications.
                   </div>
                 ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 260, overflowY: 'auto' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxHeight: 'min(340px, calc(100vh - 160px))', overflowY: 'auto', paddingRight: 2 }}>
                     {notifications.map(n => (
                       <div
                         key={n.id}
@@ -253,22 +382,23 @@ export const Header = ({ pageTitle = 'Dashboard', onMenuToggle }) => {
                           }
                           if (n.isDbNotification) {
                             setShowNotifications(false);
+                            setConfirmClearAll(false);
                             navigate(isFaculty ? '/faculty/proposals' : '/proposals');
                           }
                         }}
                         style={{
-                          padding: '8px 10px',
+                          padding: '10px 12px',
                           borderRadius: 'var(--radius-sm)',
                           backgroundColor: n.isDbNotification && !n.isRead ? 'var(--warning-bg)' : 'var(--bg-page)',
                           border: n.isDbNotification && !n.isRead ? '1px solid var(--warning-border)' : '1px solid var(--border-subtle)',
                           cursor: n.isDbNotification ? 'pointer' : 'default'
                         }}
                       >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 600 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12, fontWeight: 600 }}>
                           <span style={{ color: 'var(--text-heading)' }}>{n.title}</span>
-                          <span style={{ color: 'var(--text-subtle)', fontSize: 11 }}>{n.time}</span>
+                          <span style={{ color: 'var(--text-subtle)', fontSize: 11, flexShrink: 0 }}>{n.time}</span>
                         </div>
-                        <p style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>{n.text}</p>
+                        <p style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4, marginBottom: 0 }}>{n.text}</p>
                       </div>
                     ))}
                   </div>

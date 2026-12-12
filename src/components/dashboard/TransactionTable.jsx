@@ -168,16 +168,6 @@ export const TransactionTable = () => {
             <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-heading)' }}>Department Activity & Proposals</span>
             <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: '4px 0 0 0' }}>Proposals submitted, evaluated, and disbursed for the academic year</p>
           </div>
-
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button
-              onClick={exportCsv}
-              className="cbm-btn cbm-btn-outline cbm-btn-sm"
-            >
-              <FileDown size={14} />
-              <span>Export Audit</span>
-            </button>
-          </div>
         </div>
 
         {/* Filter Controls Row */}

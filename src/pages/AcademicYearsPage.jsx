@@ -31,7 +31,7 @@ const YEAR_OPTIONS = Array.from({ length: 15 }, (_, i) => CURRENT_YEAR - 2 + i);
 const STEPS = [
   { id: 1, label: 'Academic Year', description: 'Consecutive Period' },
   { id: 2, label: 'Categories', description: 'Name & Budget' },
-  { id: 3, label: 'Subcategories', description: 'Groupings (No Budget)' },
+  { id: 3, label: 'Subcategories', description: 'Groupings' },
   { id: 4, label: 'Review', description: 'Verify & Total' },
   { id: 5, label: 'Create & Save', description: 'Save Configuration' }
 ];
@@ -997,7 +997,7 @@ export const AcademicYearsPage = () => {
               onClick={() => setViewMode('list')}
               style={{ height: 38, padding: '0 16px', fontSize: 13 }}
             >
-              Close Wizard
+              Cancel 
             </Button>
           )}
         </div>
