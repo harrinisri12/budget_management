@@ -6,7 +6,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { LegalModal } from '../common/LegalModal';
 
 export const Header = ({ pageTitle = 'Dashboard', onMenuToggle }) => {
-  const { user, logout, isFaculty } = useAuth();
+  const { user, logout, isFaculty, isHod } = useAuth();
   const {
     proposals,
     notifications: dbNotifications = [],
@@ -134,7 +134,11 @@ export const Header = ({ pageTitle = 'Dashboard', onMenuToggle }) => {
   const userInitial = user?.name ? user.name.charAt(0).toUpperCase() : (isFaculty ? 'F' : 'A');
   const userName = user?.name || (isFaculty ? 'Faculty Member' : 'Admin User');
   const userEmail = user?.email || (isFaculty ? 'faculty@kongu.edu' : 'admin@kongu.edu');
-  const userDesignation = isFaculty ? (user?.designation || 'Faculty Member') : 'CSE Budget Officer';
+  const userDesignation = isFaculty
+    ? (user?.designation || 'Faculty Member')
+    : isHod
+      ? (user?.designation || 'Department Head / HOD')
+      : 'CSE Budget Officer';
 
   return (
     <>
@@ -383,7 +387,7 @@ export const Header = ({ pageTitle = 'Dashboard', onMenuToggle }) => {
                           if (n.isDbNotification) {
                             setShowNotifications(false);
                             setConfirmClearAll(false);
-                            navigate(isFaculty ? '/faculty/proposals' : '/proposals');
+                            navigate(isFaculty ? '/faculty/proposals' : isHod ? '/hod/events' : '/proposals');
                           }
                         }}
                         style={{
@@ -475,6 +479,8 @@ export const Header = ({ pageTitle = 'Dashboard', onMenuToggle }) => {
                     setShowUserDropdown(false);
                     if (isFaculty || user?.role === 'faculty') {
                       navigate('/faculty/profile');
+                    } else if (isHod || user?.role === 'hod') {
+                      navigate('/hod/profile');
                     } else {
                       navigate('/settings');
                     }
@@ -497,7 +503,7 @@ export const Header = ({ pageTitle = 'Dashboard', onMenuToggle }) => {
                   onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}
                 >
                   <SettingsIcon size={14} style={{ color: 'var(--slate-400)' }} />
-                  <span>Account Settings</span>
+                  <span>{isHod ? 'HOD Profile' : 'Account Settings'}</span>
                 </button>
 
                 <button

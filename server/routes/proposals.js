@@ -1,7 +1,7 @@
 import express from 'express';
 import { supabaseAdmin } from '../supabaseClient.js';
 import { authenticateUser } from '../middleware/auth.js';
-import { requireAdmin } from '../middleware/roles.js';
+import { requireAdmin, isAdminOrHodProfile } from '../middleware/roles.js';
 import {
   parseAndValidateEncodedDocuments,
   sanitizeStorageFilename
@@ -111,8 +111,8 @@ const formatProposalRecord = (p, { includeDriveMetadata = false } = {}) => {
 // Automatically enforces 24-hour retention: rejected proposals older than 24 hours are excluded
 router.get('/', authenticateUser, async (req, res) => {
   try {
-    const db = req.supabase || supabaseAdmin;
-    const isAdminUser = req.profile.role === 'admin';
+    const isPrivileged = isAdminOrHodProfile(req.profile);
+    const db = isPrivileged ? supabaseAdmin : (req.supabase || supabaseAdmin);
     const buildQuery = (withDocs) => {
       const selectClause = withDocs
         ? `*, profiles:faculty_id(id, name, email, employee_id), academic_years:academic_year_id(id, academic_year, budget), budget_categories:category_id(id, name), proposal_documents(${PROPOSAL_DOC_SELECT})`
@@ -123,7 +123,7 @@ router.get('/', authenticateUser, async (req, res) => {
         .select(selectClause)
         .order('created_at', { ascending: false });
 
-      if (req.profile.role !== 'admin' && req.profile.role !== 'hod') {
+      if (!isAdminOrHodProfile(req.profile)) {
         q = q.eq('faculty_id', req.profile.id);
       }
       return q;
@@ -154,7 +154,7 @@ router.get('/', authenticateUser, async (req, res) => {
       return true;
     });
 
-    const formatted = activeProposals.map((p) => formatProposalRecord(p, { includeDriveMetadata: isAdminUser }));
+    const formatted = activeProposals.map((p) => formatProposalRecord(p, { includeDriveMetadata: isPrivileged }));
     return res.json({ success: true, proposals: formatted });
   } catch (err) {
     console.error('Error fetching proposals:', err);
@@ -1381,7 +1381,7 @@ router.get('/:id/documents/:docId/content', authenticateUser, async (req, res) =
       return res.status(404).json({ success: false, error: 'Proposal not found.' });
     }
 
-    const isPrivileged = req.profile.role === 'admin' || req.profile.role === 'hod';
+    const isPrivileged = isAdminOrHodProfile(req.profile);
     if (!isPrivileged && proposal.faculty_id !== req.profile.id) {
       return res.status(403).json({ success: false, error: 'Forbidden: You cannot access another faculty member\'s proposal documents.' });
     }

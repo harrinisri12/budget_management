@@ -1,7 +1,7 @@
 import express from 'express';
 import { supabaseAdmin } from '../supabaseClient.js';
 import { authenticateUser } from '../middleware/auth.js';
-import { requireAdminOrHod } from '../middleware/roles.js';
+import { requireAdmin } from '../middleware/roles.js';
 
 const router = express.Router();
 
@@ -376,7 +376,7 @@ router.get('/:id', authenticateUser, async (req, res) => {
 // ------------------------------------------------------------------------------
 // 5. POST /api/academic-years - Admin / HOD creates a new Academic Year configuration
 // ------------------------------------------------------------------------------
-router.post('/', authenticateUser, requireAdminOrHod, async (req, res) => {
+router.post('/', authenticateUser, requireAdmin, async (req, res) => {
   try {
     const {
       startYear,
@@ -851,13 +851,13 @@ const handleUpdateAcademicYear = async (req, res) => {
   }
 };
 
-router.patch('/:id', authenticateUser, requireAdminOrHod, handleUpdateAcademicYear);
-router.put('/:id', authenticateUser, requireAdminOrHod, handleUpdateAcademicYear);
+router.patch('/:id', authenticateUser, requireAdmin, handleUpdateAcademicYear);
+router.put('/:id', authenticateUser, requireAdmin, handleUpdateAcademicYear);
 
 // ------------------------------------------------------------------------------
 // 7. PATCH /api/academic-years/:id/status - Change Academic Year Status
 // ------------------------------------------------------------------------------
-router.patch('/:id/status', authenticateUser, requireAdminOrHod, async (req, res) => {
+router.patch('/:id/status', authenticateUser, requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
     const { status } = req.body;
@@ -910,7 +910,7 @@ router.patch('/:id/status', authenticateUser, requireAdminOrHod, async (req, res
 // ------------------------------------------------------------------------------
 // 8. DELETE /api/academic-years/:id - Delete an Academic Year
 // ------------------------------------------------------------------------------
-router.delete('/:id', authenticateUser, requireAdminOrHod, async (req, res) => {
+router.delete('/:id', authenticateUser, requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
     if (!id) {

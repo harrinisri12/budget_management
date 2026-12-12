@@ -9,12 +9,30 @@ const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.resolve(__dirname, './.env') });
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
 
-const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || 'https://placeholder.supabase.co';
-const supabaseSecretKey = process.env.SUPABASE_SECRET_KEY || process.env.VITE_SUPABASE_PUBLISHABLE_KEY || 'placeholder';
-const supabasePublishableKey =
-  process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
-  process.env.SUPABASE_PUBLISHABLE_KEY ||
-  supabaseSecretKey;
+const isUsableEnv = (val) => {
+  if (!val || typeof val !== 'string') return false;
+  const trimmed = val.trim();
+  if (!trimmed) return false;
+  return !trimmed.includes('your-project') && !trimmed.includes('your-') && !trimmed.includes('placeholder');
+};
+
+const supabaseUrl = isUsableEnv(process.env.SUPABASE_URL)
+  ? process.env.SUPABASE_URL.trim()
+  : isUsableEnv(process.env.VITE_SUPABASE_URL)
+    ? process.env.VITE_SUPABASE_URL.trim()
+    : 'https://placeholder.supabase.co';
+
+const supabaseSecretKey = isUsableEnv(process.env.SUPABASE_SECRET_KEY)
+  ? process.env.SUPABASE_SECRET_KEY.trim()
+  : isUsableEnv(process.env.VITE_SUPABASE_PUBLISHABLE_KEY)
+    ? process.env.VITE_SUPABASE_PUBLISHABLE_KEY.trim()
+    : 'placeholder';
+
+const supabasePublishableKey = isUsableEnv(process.env.VITE_SUPABASE_PUBLISHABLE_KEY)
+  ? process.env.VITE_SUPABASE_PUBLISHABLE_KEY.trim()
+  : isUsableEnv(process.env.SUPABASE_PUBLISHABLE_KEY)
+    ? process.env.SUPABASE_PUBLISHABLE_KEY.trim()
+    : supabaseSecretKey;
 
 // Create Supabase Admin client using Service Role / Secret key
 export const supabaseAdmin = createClient(supabaseUrl, supabaseSecretKey, {

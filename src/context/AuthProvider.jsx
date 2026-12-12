@@ -26,7 +26,9 @@ export const AuthProvider = ({ children }) => {
   // Build merged user object from an auth user + profiles row
   const buildMergedUser = useCallback((authUser, profile) => {
     if (!authUser || !profile) return null;
-    const assignedRole = normalizeApplicationRole(profile.role);
+    const rawDesig = String(profile.designation || '').trim().toLowerCase();
+    const isHodByDesignation = rawDesig === 'hod' || rawDesig.includes('department head');
+    const assignedRole = isHodByDesignation ? 'hod' : normalizeApplicationRole(profile.role);
     return {
       id: authUser.id,
       email: authUser.email,
@@ -43,6 +45,7 @@ export const AuthProvider = ({ children }) => {
       department: profile.departments?.name || 'Computer Science and Engineering (CSE)',
       departmentCode: profile.departments?.code || 'CSE',
       phone: profile.phone || '',
+      avatarUrl: profile.avatar_url || profile.photo_url || '',
       status: profile.status || 'Active'
     };
   }, []);

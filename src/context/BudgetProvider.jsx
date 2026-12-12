@@ -409,7 +409,7 @@ export const BudgetProvider = ({ children }) => {
         .order('created_at', { ascending: false })
         .limit(25);
 
-      if (userRole === 'admin') {
+      if (userRole === 'admin' || userRole === 'hod') {
         query = query.or(`recipient_id.eq.${userId},recipient_role.eq.admin`);
       } else {
         query = query.eq('recipient_id', userId);
@@ -583,7 +583,7 @@ export const BudgetProvider = ({ children }) => {
     try {
       if (!userId) return [];
 
-      if (userRole === 'admin') {
+      if (userRole === 'admin' || userRole === 'hod') {
         const res = await api.get('/api/settlements');
         if (res?.success && Array.isArray(res.settlements)) {
           setSettlements(res.settlements);

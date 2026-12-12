@@ -23,12 +23,15 @@ import { CCCPage } from './pages/CCCPage';
 import { BudgetOverviewPage } from './pages/BudgetOverviewPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { HodDashboardPage } from './pages/HodDashboardPage';
+import { HodEventsPage } from './pages/HodEventsPage';
+import { HodProfilePage } from './pages/HodProfilePage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 
-// Admin Route Guard
+// Admin (Budget Coordinator) Route Guard
 const AdminRoute = ({ children }) => {
-  const { isAuthenticated, isFaculty, loading } = useAuth();
+  const { isAuthenticated, isFaculty, isHod, loading } = useAuth();
   if (loading) {
     return (
       <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'var(--bg-page)' }}>
@@ -42,12 +45,37 @@ const AdminRoute = ({ children }) => {
   if (isFaculty) {
     return <Navigate to="/faculty/dashboard" replace />;
   }
+  if (isHod) {
+    return <Navigate to="/hod/dashboard" replace />;
+  }
+  return children;
+};
+
+// HOD Route Guard (Read-Only Portal)
+const HodRoute = ({ children }) => {
+  const { isAuthenticated, isFaculty, isAdmin, loading } = useAuth();
+  if (loading) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'var(--bg-page)' }}>
+        <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--gold-text)' }}>Loading CSE HOD Portal...</div>
+      </div>
+    );
+  }
+  if (!isAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
+  if (isFaculty) {
+    return <Navigate to="/faculty/dashboard" replace />;
+  }
+  if (isAdmin) {
+    return <Navigate to="/dashboard" replace />;
+  }
   return children;
 };
 
 // Faculty Route Guard
 const FacultyRoute = ({ children }) => {
-  const { isAuthenticated, isAdmin, loading } = useAuth();
+  const { isAuthenticated, isAdmin, isHod, loading } = useAuth();
   if (loading) {
     return (
       <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'var(--bg-page)' }}>
@@ -58,6 +86,9 @@ const FacultyRoute = ({ children }) => {
   if (!isAuthenticated) {
     return <Navigate to="/faculty/login" replace />;
   }
+  if (isHod) {
+    return <Navigate to="/hod/dashboard" replace />;
+  }
   if (isAdmin) {
     return <Navigate to="/dashboard" replace />;
   }
@@ -66,7 +97,7 @@ const FacultyRoute = ({ children }) => {
 
 // Public Route Guard (Redirects to relevant dashboard if already logged in)
 const PublicRoute = ({ children }) => {
-  const { isAuthenticated, isFaculty, loading } = useAuth();
+  const { isAuthenticated, isFaculty, isHod, loading } = useAuth();
   if (loading) {
     return (
       <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'var(--bg-page)' }}>
@@ -75,7 +106,9 @@ const PublicRoute = ({ children }) => {
     );
   }
   if (isAuthenticated) {
-    return isFaculty ? <Navigate to="/faculty/dashboard" replace /> : <Navigate to="/dashboard" replace />;
+    if (isFaculty) return <Navigate to="/faculty/dashboard" replace />;
+    if (isHod) return <Navigate to="/hod/dashboard" replace />;
+    return <Navigate to="/dashboard" replace />;
   }
   return children;
 };
@@ -308,6 +341,40 @@ export default function App() {
                 <AdminRoute>
                   <SettingsPage />
                 </AdminRoute>
+              }
+            />
+
+            {/* HOD Portal Routes (Read-Only) */}
+            <Route
+              path="/hod/dashboard"
+              element={
+                <HodRoute>
+                  <HodDashboardPage />
+                </HodRoute>
+              }
+            />
+            <Route
+              path="/hod/events"
+              element={
+                <HodRoute>
+                  <HodEventsPage />
+                </HodRoute>
+              }
+            />
+            <Route
+              path="/hod/events/:eventId"
+              element={
+                <HodRoute>
+                  <HodEventsPage />
+                </HodRoute>
+              }
+            />
+            <Route
+              path="/hod/profile"
+              element={
+                <HodRoute>
+                  <HodProfilePage />
+                </HodRoute>
               }
             />
 

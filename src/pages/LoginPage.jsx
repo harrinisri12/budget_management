@@ -67,7 +67,9 @@ export const LoginPage = ({ initialMode }) => {
         setIsLoading(false);
 
         if (result.success) {
-          navigate('/dashboard');
+          const desig = String(result.user?.designation || '').trim().toLowerCase();
+          const isHodUser = result.user?.role === 'hod' || desig === 'hod' || desig.includes('department head');
+          navigate(isHodUser ? '/hod/dashboard' : '/dashboard');
         } else {
           setError(result.message || 'Invalid email or password.');
         }

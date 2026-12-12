@@ -1,7 +1,7 @@
 import express from 'express';
 import { supabaseAdmin } from '../supabaseClient.js';
 import { authenticateUser } from '../middleware/auth.js';
-import { requireAdmin, requireFaculty } from '../middleware/roles.js';
+import { requireAdmin, requireAdminOrHod, requireFaculty, isAdminOrHodProfile } from '../middleware/roles.js';
 import {
   fetchDocumentBinaryContent,
   transferSettlementDocumentsToDrive
@@ -607,9 +607,9 @@ router.post('/', authenticateUser, requireFaculty, async (req, res) => {
 // ==============================================================================
 
 // GET /api/settlements - Admin retrieves all settlement submissions with filters
-router.get('/', authenticateUser, requireAdmin, async (req, res) => {
+router.get('/', authenticateUser, requireAdminOrHod, async (req, res) => {
   try {
-    const db = req.supabase;
+    const db = isAdminOrHodProfile(req.profile) ? supabaseAdmin : req.supabase;
     const { status, academicYearId, categoryId, facultySearch } = req.query;
 
     const buildAdminQuery = (docCols) => {
@@ -741,7 +741,7 @@ router.post('/:id/accept', authenticateUser, requireAdmin, async (req, res) => {
 router.get('/:id', authenticateUser, async (req, res) => {
   try {
     const { id } = req.params;
-    const db = req.supabase;
+    const db = isAdminOrHodProfile(req.profile) ? supabaseAdmin : req.supabase;
 
     const buildSingleQuery = (docCols) =>
       db
@@ -772,7 +772,7 @@ router.get('/:id', authenticateUser, async (req, res) => {
       return res.status(404).json({ success: false, error: 'Settlement not found.' });
     }
 
-    if (req.profile.role !== 'admin' && row.faculty_id !== req.profile.id) {
+    if (!isAdminOrHodProfile(req.profile) && row.faculty_id !== req.profile.id) {
       return res.status(403).json({ success: false, error: 'Unauthorized: You cannot view another faculty member\'s settlement.' });
     }
 
@@ -805,7 +805,7 @@ router.get('/:id/documents/:docId/url', authenticateUser, async (req, res) => {
   try {
     const { id, docId } = req.params;
     const isDownload = req.query.download === 'true';
-    const db = req.supabase;
+    const db = isAdminOrHodProfile(req.profile) ? supabaseAdmin : req.supabase;
 
     const { data: settlement, error: setErr } = await db
       .from('settlements')
@@ -820,7 +820,7 @@ router.get('/:id/documents/:docId/url', authenticateUser, async (req, res) => {
       return res.status(404).json({ success: false, error: 'Settlement not found.' });
     }
 
-    if (req.profile.role !== 'admin' && settlement.faculty_id !== req.profile.id) {
+    if (!isAdminOrHodProfile(req.profile) && settlement.faculty_id !== req.profile.id) {
       return res.status(403).json({ success: false, error: 'Unauthorized: You cannot access evidence for another faculty member\'s settlement.' });
     }
 
@@ -895,7 +895,7 @@ router.get('/:id/documents/:docId/content', authenticateUser, async (req, res) =
       return res.status(404).json({ success: false, error: 'Settlement not found.' });
     }
 
-    if (req.profile.role !== 'admin' && settlement.faculty_id !== req.profile.id) {
+    if (!isAdminOrHodProfile(req.profile) && settlement.faculty_id !== req.profile.id) {
       return res.status(403).json({ success: false, error: 'Unauthorized: You cannot access evidence for another faculty member\'s settlement.' });
     }
 
