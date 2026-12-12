@@ -99,10 +99,10 @@ export function buildAssociationReportPdfBytes(reportData, logoImage = null) {
 
     if (page.isFirstPage) {
       if (logoImage?.bytes?.length) {
-        const logoW = 180;
+        const logoW = 175;
         const logoH = (logoImage.height / logoImage.width) * logoW;
         const logoX = (pageWidth - logoW) / 2;
-        const logoTopY = marginTop - 4;
+        const logoTopY = marginTop - 6;
         cmds.push(`q ${fmt(logoW)} 0 0 ${fmt(logoH)} ${fmt(logoX)} ${fmt(toPdfY(logoTopY + logoH))} cm /Im1 Do Q`);
       }
 
@@ -111,9 +111,9 @@ export function buildAssociationReportPdfBytes(reportData, logoImage = null) {
       const heading2 = ayDisplay ? `Association Expenses ${ayDisplay}` : 'Association Expenses';
       const heading3 = 'Sustainable Development Goals';
 
-      drawCenteredText(heading1, 'F3', 12.5, marginTop + 74, measureTimesBoldTextWidth);
-      drawCenteredText(heading2, 'F2', 11, marginTop + 95, (t, s) => measureHelveticaTextWidth(t, s, true));
-      drawCenteredText(heading3, 'F2', 11, marginTop + 114, (t, s) => measureHelveticaTextWidth(t, s, true));
+      drawCenteredText(heading1, 'F3', 12.5, marginTop + 86, measureTimesBoldTextWidth);
+      drawCenteredText(heading2, 'F2', 11, marginTop + 107, (t, s) => measureHelveticaTextWidth(t, s, true));
+      drawCenteredText(heading3, 'F2', 11, marginTop + 126, (t, s) => measureHelveticaTextWidth(t, s, true));
 
       currentTopY = marginTop + firstPageHeaderHeight;
     }
@@ -337,7 +337,7 @@ export function buildAssociationReportPdfBytes(reportData, logoImage = null) {
 export async function downloadAssociationReportPdf(reportData) {
   let logoImage = null;
   try {
-    logoImage = await renderKecLogoJpegBytes(840, 285);
+    logoImage = await renderKecLogoJpegBytes();
   } catch (err) {
     console.warn('Could not rasterize KEC logo for PDF:', err?.message);
   }

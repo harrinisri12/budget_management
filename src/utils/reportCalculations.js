@@ -9,7 +9,7 @@ export const REPORT_LAYOUT = {
   marginX: 42,
   marginTop: 40,
   marginBottom: 42,
-  firstPageHeaderHeight: 142, // Logo + Dept + Title + Subtitle + spacing before table
+  firstPageHeaderHeight: 148, // Logo + Dept + Title + Subtitle + spacing before table
   tableHeaderHeight: 28,
   minRowHeight: 28,
   bodyFontSize: 9.5,
