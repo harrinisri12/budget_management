@@ -74,7 +74,7 @@ export const HodProfilePage = () => {
                   {user?.name || 'Head of Department'}
                 </h2>
                 <p className="cbm-section-subtitle" style={{ margin: 0 }}>
-                  {user?.designation || 'Department Head / HOD'} • Read-Only Portal Access
+                  {user?.designation || 'Department Head / HOD'}
                 </p>
               </div>
             </div>
