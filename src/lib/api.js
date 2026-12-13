@@ -68,9 +68,15 @@ async function request(endpoint, options = {}, hasRetriedAuth = false) {
   const url = `${API_BASE_URL}${endpoint}`;
   const token = await getValidAccessToken(hasRetriedAuth);
 
+  if (!token) {
+    const error = new Error('Unauthorized: No active authentication session.');
+    error.status = 401;
+    throw error;
+  }
+
   const headers = {
     'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    Authorization: `Bearer ${token}`,
     ...(options.headers || {})
   };
 
@@ -103,9 +109,15 @@ async function fetchBlob(endpoint, hasRetriedAuth = false) {
   const url = `${API_BASE_URL}${endpoint}`;
   const token = await getValidAccessToken(hasRetriedAuth);
 
+  if (!token) {
+    const error = new Error('Unauthorized: No active authentication session.');
+    error.status = 401;
+    throw error;
+  }
+
   const response = await fetch(url, {
     method: 'GET',
-    headers: token ? { Authorization: `Bearer ${token}` } : {}
+    headers: { Authorization: `Bearer ${token}` }
   });
 
   if (response.status === 401 && !hasRetriedAuth) {
