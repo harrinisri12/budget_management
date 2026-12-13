@@ -18,11 +18,14 @@ async function refreshSessionSingleFlight() {
         // clear the dead local session so AuthProvider routes the user cleanly back to Login.
         const errMsg = String(refreshErr?.message || '').toLowerCase();
         const isRevokedOrInvalid =
+          !refreshed?.session?.access_token ||
           refreshErr?.status === 400 ||
           refreshErr?.status === 401 ||
           refreshErr?.status === 403 ||
+          refreshErr?.name === 'AuthSessionMissingError' ||
           errMsg.includes('refresh token') ||
-          errMsg.includes('invalid grant');
+          errMsg.includes('invalid grant') ||
+          errMsg.includes('session missing');
 
         if (isRevokedOrInvalid) {
           await supabase.auth.signOut({ scope: 'local' }).catch(() => {});

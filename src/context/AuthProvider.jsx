@@ -175,7 +175,20 @@ export const AuthProvider = ({ children }) => {
 
     async function initializeAuth() {
       try {
-        const { data: { session: initialSession } } = await supabase.auth.getSession();
+        let { data: { session: initialSession } } = await supabase.auth.getSession();
+
+        if (!mountedRef.current) return;
+
+        // If a cached session is expired or near-expiry, refresh it before marking authenticated
+        if (initialSession?.expires_at && initialSession.expires_at * 1000 <= Date.now() + 30_000) {
+          const { data: refreshed, error: refreshErr } = await supabase.auth.refreshSession();
+          if (refreshErr || !refreshed?.session) {
+            await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+            initialSession = null;
+          } else {
+            initialSession = refreshed.session;
+          }
+        }
 
         if (!mountedRef.current) return;
 
