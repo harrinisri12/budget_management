@@ -1497,10 +1497,18 @@ export const BudgetProvider = ({ children }) => {
   }, [proposals, settlements]);
 
   // Faculty metrics calculation helper adhering to budget calculation rules
-  const getFacultyMetrics = (facultyEmail) => {
+  const getFacultyMetrics = (facultyEmail, facultyId = null) => {
     const cleanEmail = facultyEmail ? facultyEmail.trim().toLowerCase() : '';
-    const ownedProposals = cleanEmail
-      ? enrichedProposals.filter((p) => (p.facultyEmail && p.facultyEmail.trim().toLowerCase() === cleanEmail) || (user && p.facultyId === user.id))
+    const resolvedFacultyId =
+      facultyId ||
+      (user && cleanEmail && String(user.email || '').trim().toLowerCase() === cleanEmail ? user.id : null);
+
+    const ownedProposals = (cleanEmail || resolvedFacultyId)
+      ? enrichedProposals.filter((p) => {
+          const emailMatch = cleanEmail && p.facultyEmail && p.facultyEmail.trim().toLowerCase() === cleanEmail;
+          const idMatch = resolvedFacultyId && p.facultyId === resolvedFacultyId;
+          return Boolean(emailMatch || idMatch);
+        })
       : enrichedProposals;
 
     // Consistent active academic year filtering
@@ -1509,7 +1517,7 @@ export const BudgetProvider = ({ children }) => {
       : ownedProposals;
 
     // Filter proposals: pending and rejected do NOT reduce available budget
-    const activeProposals = facultyProposals.filter(p => !['Rejected', 'rejected'].includes(p.status));
+    const activeProposals = facultyProposals.filter(p => !['Rejected', 'rejected', 'Cancelled', 'cancelled', 'Canceled', 'canceled'].includes(p.status));
     const totalProposed = activeProposals.reduce((sum, p) => sum + Number(p.amount || 0), 0);
 
     // Settlement stage classification using enrichedProposals + fallback legacy status
@@ -1539,7 +1547,7 @@ export const BudgetProvider = ({ children }) => {
     // Committed: accepted/approved unsettled (including Pending Admin Review) count approved amount;
     // Accepted settlements count actual accepted settlement amount.
     const acceptedProps = facultyProposals.filter(p => ['Accepted', 'accepted', 'Approved', 'approved'].includes(p.status));
-    const committedAmount = acceptedProps.reduce((sum, p) => {
+    const proposalCommittedAmount = acceptedProps.reduce((sum, p) => {
       const wfStatus = p.settlementWorkflowStatus;
       const normSet = String(p.settlementStatus || p.settlement_status || '').toLowerCase();
       if (wfStatus === 'Accepted' || normSet === 'settled') {
@@ -1548,20 +1556,52 @@ export const BudgetProvider = ({ children }) => {
       return sum + Number(p.approvedAmount ?? p.amount ?? 0);
     }, 0);
 
+    // Standalone approved/settled transactions belonging to this faculty member (excluding proposal-linked transactions to avoid double-counting)
+    const standaloneTxnAmount = (transactions || []).reduce((sum, t) => {
+      if (t.proposalId) return sum;
+      const st = String(t.status || '').toLowerCase();
+      if (st !== 'approved' && st !== 'settled') return sum;
+      const matchesFaculty =
+        (resolvedFacultyId && t.requestedBy === resolvedFacultyId) ||
+        (cleanEmail && String(t.requestedEmail || '').trim().toLowerCase() === cleanEmail);
+      if (!matchesFaculty) return sum;
+      if (activeAcademicYear?.id && t.academicYearId && t.academicYearId !== activeAcademicYear.id) return sum;
+      return sum + Number(t.amount || 0);
+    }, 0);
+
+    const committedAmount = proposalCommittedAmount + standaloneTxnAmount;
+
     const acceptedSettlementTotal = acceptedSettlementProposals.reduce(
       (sum, p) => sum + Number(p.settlementActualAmount ?? p.settlementAmount ?? p.settlement_amount ?? 0),
       0
     );
 
-    const annualQuota = Number(activeAcademicYear?.budget || activeAcademicYear?.annualBudget || 0);
+    const annualQuota = Number(activeAcademicYear?.budget || activeAcademicYear?.annualBudget || kpis?.totalBudget || 0);
+
+    // Common departmental Amount Used across all faculty members for the active academic year:
+    // Uses department-wide KPIs from /api/budgets/dashboard (and recorded category spent / local fallback),
+    // while keeping proposals & settlement lists above strictly faculty-specific.
+    const activeAyCats = (categories || []).filter(
+      (c) => !activeAcademicYear?.id || c.academic_year_id === activeAcademicYear.id || c.academicYearId === activeAcademicYear.id
+    );
+    const recordedDeptSpent = activeAyCats.reduce(
+      (sum, c) => sum + Number(c.spent_amount || c.spentAmount || c.spent || 0),
+      0
+    );
+    const commonDepartmentSpent = Math.max(
+      Number(kpis?.spent || 0),
+      recordedDeptSpent,
+      committedAmount
+    );
+
     // Do not clamp remaining balance to zero
-    const remainingBalance = annualQuota - committedAmount;
+    const remainingBalance = annualQuota - commonDepartmentSpent;
 
     return {
       availableBalance: annualQuota,
       totalProposed,
-      approvedAmount: committedAmount,
-      amountUsed: committedAmount,
+      approvedAmount: commonDepartmentSpent,
+      amountUsed: commonDepartmentSpent,
       remainingBalance,
       proposals: facultyProposals,
       awaitingSettlementProposals,

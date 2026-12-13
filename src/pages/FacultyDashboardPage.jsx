@@ -16,7 +16,7 @@ export const FacultyDashboardPage = () => {
   const [statusFilter, setStatusFilter] = useState('All');
   const [categoryFilter, setCategoryFilter] = useState('All');
 
-  const metrics = getFacultyMetrics(user?.email);
+  const metrics = getFacultyMetrics(user?.email, user?.id);
 
   const distinctCategories = useMemo(() => {
     const set = new Set();

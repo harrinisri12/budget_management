@@ -56,7 +56,8 @@ router.get('/categories', authenticateUser, async (req, res) => {
 // GET /api/dashboard - Aggregated 100% database-driven dashboard KPIs & analytics
 router.get('/dashboard', authenticateUser, async (req, res) => {
   try {
-    const db = req.supabase || supabaseAdmin;
+    // Use supabaseAdmin for aggregated department-wide KPIs (no individual proposal rows are returned)
+    const db = supabaseAdmin;
     // 1. Fetch active academic year from Supabase
     const { data: activeAy } = await db
       .from('academic_years')
@@ -153,9 +154,7 @@ router.get('/dashboard', authenticateUser, async (req, res) => {
       };
     });
 
-    const totalSpent = categoryAllocations.reduce((sum, c) => sum + c.spent, 0);
-    // Do NOT clamp remaining balance to zero — preserve negative remaining when overspent
-    const remaining = totalBudget - totalSpent;
+    const totalCategorySpent = categoryAllocations.reduce((sum, c) => sum + c.spent, 0);
 
     // 4b. Settlement workflow summary metrics (graceful if settlements table not yet created)
     let settlementSummary = {
@@ -164,10 +163,11 @@ router.get('/dashboard', authenticateUser, async (req, res) => {
       totalActualExpenditure: 0,
       overBudgetCount: 0
     };
+    const acceptedSettlementByPropId = new Map();
     try {
       let setQuery = db
         .from('settlements')
-        .select('id, status, approved_amount, actual_amount')
+        .select('id, proposal_id, status, approved_amount, actual_amount')
         .eq('is_active', true);
       if (activeAyId) {
         setQuery = setQuery.eq('academic_year_id', activeAyId);
@@ -176,6 +176,11 @@ router.get('/dashboard', authenticateUser, async (req, res) => {
       if (!setErr && Array.isArray(setRows)) {
         const pendingRows = setRows.filter(s => s.status === 'Pending Admin Review');
         const acceptedRows = setRows.filter(s => s.status === 'Accepted');
+        acceptedRows.forEach(s => {
+          if (s.proposal_id) {
+            acceptedSettlementByPropId.set(s.proposal_id, Number(s.actual_amount || 0));
+          }
+        });
         settlementSummary = {
           pendingReviewCount: pendingRows.length,
           acceptedCount: acceptedRows.length,
@@ -186,6 +191,26 @@ router.get('/dashboard', authenticateUser, async (req, res) => {
     } catch {
       // Ignore if settlements table not yet created
     }
+
+    const proposalDeductions = acceptedProps.reduce((sum, p) => {
+      if (acceptedSettlementByPropId.has(p.id)) {
+        return sum + acceptedSettlementByPropId.get(p.id);
+      }
+      if (p.settlement_status === 'settled' && p.settlement_amount !== null && p.settlement_amount !== undefined) {
+        return sum + Number(p.settlement_amount || 0);
+      }
+      return sum + Number(p.amount ?? 0);
+    }, 0);
+
+    const activeCatIds = new Set(cats.map(c => c.id));
+    const activeYearStandaloneSpent = Object.entries(standaloneCatMap).reduce(
+      (sum, [catId, amt]) => (activeCatIds.size === 0 || activeCatIds.has(catId) ? sum + Number(amt || 0) : sum),
+      0
+    );
+
+    const totalSpent = Math.max(totalCategorySpent, proposalDeductions + activeYearStandaloneSpent);
+    // Do NOT clamp remaining balance to zero — preserve negative remaining when overspent
+    const remaining = totalBudget - totalSpent;
 
     const monthlyMap = {};
     if (txns && txns.length > 0) {
