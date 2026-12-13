@@ -2,13 +2,14 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { supabase, supabaseVerify } from '../lib/supabase';
 import { AuthContext } from './AuthContext';
 
-// Helper to normalize legacy role names to exactly 3 supported application roles: 'hod', 'faculty', 'admin'
+// Helper to normalize application roles: 'hod', 'faculty', 'admin' (returns null if unrecognized)
 const normalizeApplicationRole = (rawRole) => {
-  if (!rawRole) return 'faculty';
+  if (!rawRole) return null;
   const r = String(rawRole).trim().toLowerCase();
+  if (r === 'faculty') return 'faculty';
   if (r === 'hod' || r.includes('head') || r.includes('department head')) return 'hod';
   if (r === 'admin' || r.includes('administrator') || r.includes('coordinator') || r.includes('officer')) return 'admin';
-  return 'faculty';
+  return null;
 };
 
 export const AuthProvider = ({ children }) => {
@@ -29,6 +30,7 @@ export const AuthProvider = ({ children }) => {
     const rawDesig = String(profile.designation || '').trim().toLowerCase();
     const isHodByDesignation = rawDesig === 'hod' || rawDesig.includes('department head');
     const assignedRole = isHodByDesignation ? 'hod' : normalizeApplicationRole(profile.role);
+    if (!assignedRole) return null;
     return {
       id: authUser.id,
       email: authUser.email,
@@ -183,7 +185,7 @@ export const AuthProvider = ({ children }) => {
         if (initialSession?.expires_at && initialSession.expires_at * 1000 <= Date.now() + 30_000) {
           const { data: refreshed, error: refreshErr } = await supabase.auth.refreshSession();
           if (refreshErr || !refreshed?.session) {
-            await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+            await supabase.auth.signOut({ scope: 'local' }).catch(() => { });
             initialSession = null;
           } else {
             initialSession = refreshed.session;
@@ -451,11 +453,11 @@ export const AuthProvider = ({ children }) => {
       }
 
       if (verifyData.user.id !== activeUser.id) {
-        await supabaseVerify.auth.signOut({ scope: 'local' }).catch(() => {});
+        await supabaseVerify.auth.signOut({ scope: 'local' }).catch(() => { });
         return { success: false, message: 'Authenticated account mismatch. Please sign in again.' };
       }
 
-      await supabaseVerify.auth.signOut({ scope: 'local' }).catch(() => {});
+      await supabaseVerify.auth.signOut({ scope: 'local' }).catch(() => { });
 
       let { error: updateError } = await supabase.auth.updateUser({
         password: newPassword

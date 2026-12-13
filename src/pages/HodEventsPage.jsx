@@ -429,6 +429,19 @@ export const HodEventsPage = () => {
                   <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{selectedEvent.facultyEmail}</span>
                 )}
               </div>
+              {(() => {
+                const rawAud = selectedEvent.eventDetails?.audiences ?? selectedEvent.eventDetails?.audience;
+                const audText = Array.isArray(rawAud) ? rawAud.filter(Boolean).join(', ') : (rawAud || '');
+                if (!audText) return null;
+                return (
+                  <div>
+                    <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Intended Target Audience</span>
+                    <p style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-heading)', margin: '2px 0 0 0' }}>
+                      {audText}
+                    </p>
+                  </div>
+                );
+              })()}
               <div style={{ gridColumn: '1 / -1' }}>
                 <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Event Description</span>
                 <p style={{ fontSize: 13, color: 'var(--text-body)', margin: '4px 0 0 0', lineHeight: 1.5 }}>

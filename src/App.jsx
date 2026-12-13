@@ -84,7 +84,7 @@ const FacultyRoute = ({ children }) => {
     );
   }
   if (!isAuthenticated) {
-    return <Navigate to="/faculty/login" replace />;
+    return <Navigate to="/login" replace />;
   }
   if (isHod) {
     return <Navigate to="/hod/dashboard" replace />;
@@ -131,11 +131,7 @@ export default function App() {
             />
             <Route
               path="/faculty/login"
-              element={
-                <PublicRoute>
-                  <LoginPage initialMode="faculty" />
-                </PublicRoute>
-              }
+              element={<Navigate to="/login" replace />}
             />
             <Route
               path="/reset-password"

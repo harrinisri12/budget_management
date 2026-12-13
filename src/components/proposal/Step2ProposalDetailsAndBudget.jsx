@@ -124,15 +124,19 @@ export const Step2ProposalDetailsAndBudget = ({
     syncEquipmentProducts(equipmentProducts.filter((_, idx) => idx !== index));
   };
 
-  // Active audience selection
-  const currentAudience = selectedAudience || (Array.isArray(selectedAudiences) && selectedAudiences.length > 0 ? selectedAudiences[0] : '');
-
-  const handleAudienceSelect = (val) => {
-    if (typeof onAudienceChange === 'function') {
-      onAudienceChange(val);
+  // Active audience selection (supports multi-select array with single-value fallback)
+  const activeAudiences = useMemo(() => {
+    if (Array.isArray(selectedAudiences)) {
+      return selectedAudiences;
     }
+    return selectedAudience ? [selectedAudience] : [];
+  }, [selectedAudiences, selectedAudience]);
+
+  const handleAudienceCheckboxToggle = (val) => {
     if (typeof onToggleAudience === 'function') {
       onToggleAudience(val);
+    } else if (typeof onAudienceChange === 'function') {
+      onAudienceChange(val);
     }
   };
 
@@ -240,8 +244,8 @@ export const Step2ProposalDetailsAndBudget = ({
       if (endDate && programDate && endDate < programDate) {
         errors.push('End Date cannot precede the Start Date.');
       }
-      if (!currentAudience) {
-        errors.push('Please select the Target Audience.');
+      if (activeAudiences.length === 0) {
+        errors.push('Please select at least one Intended Target Audience.');
       }
     }
 
@@ -303,7 +307,7 @@ export const Step2ProposalDetailsAndBudget = ({
     programDate,
     endDate,
     requiresMultiDay,
-    currentAudience,
+    activeAudiences,
     schema,
     requiredDynamicFields,
     eventData,
@@ -507,24 +511,64 @@ export const Step2ProposalDetailsAndBudget = ({
                   />
                 </div>
 
-                {/* Intended Target Audience (Dropdown) - Full Width */}
+                {/* Intended Target Audience (Multi-Select Checkboxes) - Full Width */}
                 <div className="cbm-input-group" style={{ gridColumn: '1 / -1', marginBottom: 0 }}>
-                  <label htmlFor="prog-audience-select" className="cbm-label" style={{ fontSize: 11.5, marginBottom: 2, display: 'flex', alignItems: 'center', gap: 5 }}>
-                    <Users size={12} /> Intended Target Audience <span style={{ color: 'var(--danger)' }}>*</span>
-                  </label>
-                  <select
-                    id="prog-audience-select"
-                    value={currentAudience}
-                    onChange={(e) => handleAudienceSelect(e.target.value)}
-                    required
-                    className="cbm-select"
-                    style={{ height: 32, fontSize: 12.5 }}
+                  <div className="cbm-label" style={{ fontSize: 11.5, marginBottom: 6, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <Users size={12} /> Intended Target Audience <span style={{ color: 'var(--danger)' }}>*</span>
+                    </span>
+                    <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--text-muted)' }}>
+                      {activeAudiences.length} selected
+                    </span>
+                  </div>
+                  <div
+                    role="group"
+                    aria-label="Intended Target Audience"
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
+                      gap: 8
+                    }}
                   >
-                    <option value="" disabled>-- Select Intended Target Audience --</option>
-                    {AUDIENCE_OPTIONS.map((aud) => (
-                      <option key={aud} value={aud}>{aud}</option>
-                    ))}
-                  </select>
+                    {AUDIENCE_OPTIONS.map((aud) => {
+                      const isSelected = activeAudiences.includes(aud);
+                      return (
+                        <label
+                          key={aud}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8,
+                            padding: '8px 10px',
+                            borderRadius: 'var(--radius-sm)',
+                            border: isSelected ? '1px solid var(--gold)' : '1px solid var(--border)',
+                            backgroundColor: isSelected ? 'var(--gold-subtle)' : 'var(--bg-surface)',
+                            color: isSelected ? 'var(--gold-text)' : 'var(--text-body)',
+                            fontSize: 12.5,
+                            fontWeight: isSelected ? 600 : 500,
+                            cursor: 'pointer',
+                            userSelect: 'none',
+                            transition: 'all 0.15s ease'
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => handleAudienceCheckboxToggle(aud)}
+                            style={{
+                              width: 15,
+                              height: 15,
+                              accentColor: 'var(--gold)',
+                              cursor: 'pointer',
+                              margin: 0,
+                              flexShrink: 0
+                            }}
+                          />
+                          <span>{aud}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 

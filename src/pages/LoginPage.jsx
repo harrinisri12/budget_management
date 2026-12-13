@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
-import { GraduationCap, Mail, ArrowRight, ShieldCheck, PieChart, CheckCircle2, AlertCircle, KeyRound, Building, Lock } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Mail, ArrowRight, ShieldCheck, PieChart, CheckCircle2, AlertCircle, KeyRound, Building, Lock } from 'lucide-react';
 import { Input } from '../components/common/Input';
 import { PasswordInput } from '../components/common/PasswordInput';
 import { Button } from '../components/common/Button';
@@ -8,21 +8,10 @@ import { Modal } from '../components/common/Modal';
 import { LegalModal } from '../components/common/LegalModal';
 import { useAuth } from '../context/AuthContext';
 
-export const LoginPage = ({ initialMode }) => {
+export const LoginPage = () => {
   const navigate = useNavigate();
-  const location = useLocation();
-  const { login, loginFaculty, resetPassword } = useAuth();
+  const { login, resetPassword } = useAuth();
 
-  // Determine initial mode: prop -> path / query -> default 'admin'
-  const getInitialRole = () => {
-    if (initialMode) return initialMode;
-    if (location.pathname.includes('faculty')) return 'faculty';
-    const params = new URLSearchParams(location.search);
-    if (params.get('role') === 'faculty') return 'faculty';
-    return 'admin';
-  };
-
-  const [mode, setMode] = useState(getInitialRole);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -46,11 +35,7 @@ export const LoginPage = ({ initialMode }) => {
     }
 
     if (!email.includes('@')) {
-      if (mode === 'faculty') {
-        setError('Faculty login requires your institutional email address (@kongu.edu). Faculty ID / Employee ID cannot be used to log in.');
-      } else {
-        setError('Please enter a valid email address.');
-      }
+      setError('Please enter a valid institutional email address.');
       return;
     }
 
@@ -62,26 +47,24 @@ export const LoginPage = ({ initialMode }) => {
     setIsLoading(true);
 
     try {
-      if (mode === 'admin') {
-        const result = await login(email, password);
-        setIsLoading(false);
+      const result = await login(email, password);
+      setIsLoading(false);
 
-        if (result.success) {
-          const desig = String(result.user?.designation || '').trim().toLowerCase();
-          const isHodUser = result.user?.role === 'hod' || desig === 'hod' || desig.includes('department head');
-          navigate(isHodUser ? '/hod/dashboard' : '/dashboard');
-        } else {
-          setError(result.message || 'Invalid email or password.');
-        }
-      } else {
-        const result = await loginFaculty(email, password);
-        setIsLoading(false);
+      if (result.success && result.user) {
+        const desig = String(result.user.designation || '').trim().toLowerCase();
+        const role = String(result.user.role || '').trim().toLowerCase();
 
-        if (result.success) {
+        if (role === 'hod' || desig === 'hod' || desig.includes('department head')) {
+          navigate('/hod/dashboard');
+        } else if (role === 'admin') {
+          navigate('/dashboard');
+        } else if (role === 'faculty') {
           navigate('/faculty/dashboard');
         } else {
-          setError(result.message || 'Invalid email or password.');
+          setError('Access denied: Your account role could not be identified.');
         }
+      } else {
+        setError(result.message || 'Invalid email or password.');
       }
     } catch (err) {
       setIsLoading(false);
@@ -236,92 +219,13 @@ export const LoginPage = ({ initialMode }) => {
             </div>
           </div>
 
-          {/* Segmented Switch (Admin / Faculty) */}
-          <div
-            role="tablist"
-            aria-label="Login Role Selection"
-            style={{
-              display: 'grid',
-              gridTemplateColumns: '1fr 1fr',
-              backgroundColor: 'var(--slate-100)',
-              borderRadius: 'var(--radius-sm)',
-              padding: 3,
-              marginBottom: 14,
-              border: '1px solid var(--border)'
-            }}
-          >
-            {/* Admin Option */}
-            <button
-              type="button"
-              role="tab"
-              id="role-tab-admin"
-              aria-selected={mode === 'admin'}
-              onClick={() => {
-                setMode('admin');
-                setError('');
-              }}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 6,
-                padding: '8px 12px',
-                fontSize: 13,
-                fontWeight: mode === 'admin' ? 700 : 500,
-                color: mode === 'admin' ? 'var(--gold-text)' : 'var(--text-muted)',
-                backgroundColor: mode === 'admin' ? 'var(--bg-surface)' : 'transparent',
-                border: mode === 'admin' ? '1px solid var(--gold-border)' : '1px solid transparent',
-                borderRadius: 'var(--radius-sm)',
-                cursor: 'pointer',
-                boxShadow: mode === 'admin' ? 'var(--shadow-xs)' : 'none',
-                transition: 'all 0.15s ease'
-              }}
-            >
-              <ShieldCheck size={15} style={{ color: mode === 'admin' ? 'var(--gold)' : 'inherit' }} />
-              <span>Admin</span>
-            </button>
-
-            {/* Faculty Option */}
-            <button
-              type="button"
-              role="tab"
-              id="role-tab-faculty"
-              aria-selected={mode === 'faculty'}
-              onClick={() => {
-                setMode('faculty');
-                setError('');
-              }}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 6,
-                padding: '8px 12px',
-                fontSize: 13,
-                fontWeight: mode === 'faculty' ? 700 : 500,
-                color: mode === 'faculty' ? 'var(--gold-text)' : 'var(--text-muted)',
-                backgroundColor: mode === 'faculty' ? 'var(--bg-surface)' : 'transparent',
-                border: mode === 'faculty' ? '1px solid var(--gold-border)' : '1px solid transparent',
-                borderRadius: 'var(--radius-sm)',
-                cursor: 'pointer',
-                boxShadow: mode === 'faculty' ? 'var(--shadow-xs)' : 'none',
-                transition: 'all 0.15s ease'
-              }}
-            >
-              <GraduationCap size={15} style={{ color: mode === 'faculty' ? 'var(--gold)' : 'inherit' }} />
-              <span>Faculty</span>
-            </button>
-          </div>
-
           {/* Heading */}
-          <div style={{ marginBottom: 12 }}>
-            <h2 style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-heading)', marginBottom: 2, margin: 0 }}>
-              {mode === 'admin' ? 'Administrator Sign In' : 'Faculty Member Sign In'}
+          <div style={{ marginBottom: 14 }}>
+            <h2 style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-heading)', margin: 0 }}>
+              Sign In
             </h2>
-            <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: '2px 0 0 0' }}>
-              {mode === 'admin'
-                ? 'Sign in to access department budget allocations and proposal approvals'
-                : 'Sign in with your @kongu.edu institutional email to manage proposals'}
+            <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: '3px 0 0 0' }}>
+              Sign in with your institutional email address to access your portal
             </p>
           </div>
 
@@ -355,7 +259,7 @@ export const LoginPage = ({ initialMode }) => {
               id="login-email"
               label="Institutional Email Address"
               type="email"
-              placeholder={mode === 'admin' ? 'admin@kongu.edu' : 'facultyname@kongu.edu'}
+              placeholder="user@kongu.edu"
               icon={Mail}
               value={email}
               onChange={(e) => setEmail(e.target.value)}

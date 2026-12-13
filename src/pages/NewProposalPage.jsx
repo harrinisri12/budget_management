@@ -385,7 +385,15 @@ export const NewProposalPage = () => {
   const handleAudienceChange = (audienceName) => {
     setSelectedAudiences(audienceName ? [audienceName] : []);
   };
-  const handleToggleAudience = handleAudienceChange;
+  const handleToggleAudience = (audienceName) => {
+    if (!audienceName) return;
+    setSelectedAudiences((prev) => {
+      const current = Array.isArray(prev) ? prev : [];
+      return current.includes(audienceName)
+        ? current.filter((item) => item !== audienceName)
+        : [...current, audienceName];
+    });
+  };
 
   const handleEventDataChange = (key, value) => {
     setEventData((prev) => ({

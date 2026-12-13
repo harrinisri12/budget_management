@@ -21,7 +21,7 @@ export const FacultySidebar = ({ isMobileOpen, setIsMobileOpen }) => {
 
   const handleLogout = () => {
     logout();
-    navigate('/faculty/login');
+    navigate('/login');
   };
 
   const navItems = [

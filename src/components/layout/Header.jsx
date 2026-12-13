@@ -38,7 +38,7 @@ export const Header = ({ pageTitle = 'Dashboard', onMenuToggle }) => {
 
   const handleLogout = () => {
     logout();
-    navigate(isFaculty ? '/faculty/login' : '/login');
+    navigate('/login');
   };
 
   // Close dropdowns on outside click
